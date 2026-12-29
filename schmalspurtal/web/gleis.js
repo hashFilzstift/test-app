@@ -250,6 +250,7 @@ export class Netz {
     const box = neu.reduce((k, e) => ({ x0: Math.min(k.x0, e.box.x0), x1: Math.max(k.x1, e.box.x1), z0: Math.min(k.z0, e.box.z0), z1: Math.max(k.z1, e.box.z1) }), neu[0].box);
     this.welt.anpassen(this.kanten.values(), box);
     neu.forEach(e => this.zeichnen(e));
+    this.autoSignale(neu[0]);
     return { kanten: neu, ende: b };
   }
   teilen(id, i, geteilt) {
@@ -260,6 +261,7 @@ export class Netz {
     const teil = (x, y, von, bis) => {
       const kurz = l => l.filter(([v, h]) => h >= von && v <= bis).map(([v, h]) => [Math.max(v, von) - von, Math.min(h, bis) - von]);
       const k = { id: this.nr++, ...x, ...y, br: kurz(this.bruecken(e)), tu: kurz(this.laeufe(e.punkte, 'tunnel')) };
+      k.sig = (e.sig ?? []).map(s => s - e.punkte[von].s).filter(s => s > 3 && s < e.punkte[bis].s - e.punkte[von].s - 3);
       this.kanteFertig(k);
       return k;
     };
@@ -289,6 +291,70 @@ export class Netz {
     this.welt.anpassen(this.kanten.values(), e.box);
   }
 
+  // ---------- Signale ----------
+  /** Haltepunkte auf einer Kante in Fahrtrichtung r, gemessen vom Anfang der Fahrt: Blocksignale, Einfahrten, Ausfahrten und Deckung vor Weichen. */
+  grenzen(e, r) {
+    const m = this.gz?.stand === this.stand ? this.gz : this.gz = { stand: this.stand, m: new Map() }, k = e.id * 2 + (r > 0 ? 1 : 0); let l = m.m.get(k);
+    if (l) return l;
+    const L = e.laenge, o = r > 0 ? e.b : e.a, n = this.knoten.get(o.n), aus = n.seiten[1 - o.s];
+    l = (e.sig ?? []).map(s => ({ s: r > 0 ? s : L - s, art: 'block' }));
+    if (e.halt !== undefined) { if (this.hinaus(e, r)) l.push({ s: L - 0.5, art: 'aus' }); }
+    else if (!e.fest && L > 20 && aus.length) { if (aus.some(q => this.kanten.get(q).fest)) l.push({ s: L - 12, art: 'ein' }); else if (aus.length === 2 || n.seiten[o.s].length === 2) { const s = L - Math.max(12, this.grenzzeichen(e, r) + 1.5); if (s > 3) l.push({ s, art: 'block' }); } }
+    l.sort((a, b) => a.s - b.s); m.m.set(k, l);
+    return l;
+  }
+  /** So weit vor der Weiche muss ein Zug warten, damit auf dem Nachbargleis ein anderer vorbeikommt. */
+  grenzzeichen(e, r) {
+    const o = r > 0 ? e.b : e.a, id = this.knoten.get(o.n).seiten[o.s].find(q => q !== e.id), q = this.kanten.get(id); if (!q) return 0;
+    const am = (k, d, ende) => ort(k, ende ? k.laenge - d : d), qe = q.b.n === o.n && q.b.s === o.s; let zu = 0;
+    for (let d = 1; d < Math.min(70, e.laenge); d++) {
+      const a = am(e, d, r > 0); let nah = 1e9;
+      for (let t = Math.max(0, d - 6); t <= Math.min(q.laenge, d + 6); t++) { const b = am(q, t, qe); nah = Math.min(nah, Math.hypot(a.x - b.x, a.z - b.z)); }
+      if (nah < 3.5) zu = d; else if (d > zu + 10) break;
+    }
+    return zu;
+  }
+  /** Führt vom Bahnhofsgleis in dieser Richtung eine Strecke hinaus? */
+  hinaus(e, r) {
+    const rand = [[e, r]], sah = new Set();
+    while (rand.length) { const [q, d] = rand.pop(), o = d > 0 ? q.b : q.a, n = this.knoten.get(o.n); for (const id of n.seiten[1 - o.s]) { const k = this.kanten.get(id); if (!k.fest) return true; if (!sah.has(id)) { sah.add(id); rand.push([k, k.a.n === n.id && k.a.s === 1 - o.s ? 1 : -1]); } } }
+    return false;
+  }
+  /** Ununterbrochene Strecke ohne Weichen, auf der eine Kante liegt, als [{e, r}]. */
+  strecke(e) {
+    const lauf = (q, r) => { const l = []; for (let i = 0; i < 4000; i++) { const o = r > 0 ? q.b : q.a, n = this.knoten.get(o.n); if (n.seiten[o.s].length !== 1 || n.seiten[1 - o.s].length !== 1) break; const k = this.kanten.get(n.seiten[1 - o.s][0]); if (k.fest || k === e) break; r = k.a.n === n.id && k.a.s === 1 - o.s ? 1 : -1; q = k; l.push({ e: k, r }); } return l; };
+    return [...lauf(e, -1).map(p => ({ e: p.e, r: -p.r })).reverse(), { e, r: 1 }, ...lauf(e, 1)];
+  }
+  /** Setzt Blocksignale etwa alle 120 Einheiten; vorhandene bleiben stehen. */
+  autoSignale(e) {
+    if (!e || e.fest) return 0;
+    const l = this.strecke(e), G = l.reduce((a, p) => a + p.e.laenge, 0), da = []; let a = 0, zahl = 0;
+    for (const { e: k, r } of l) { for (const s of k.sig ?? []) da.push(a + (r > 0 ? s : k.laenge - s)); a += k.laenge; }
+    if (G < 170) return 0;
+    const n = Math.round(G / 120);
+    for (let i = 1; i < n; i++) {
+      for (const v of [0, 12, -12, 24, -24]) {
+        const s = G * i / n + v; if (s < 48 || s > G - 48 || da.some(d => Math.abs(d - s) < 55)) continue;
+        let b = 0; const p = l.find(p => (b += p.e.laenge) >= s), x = p.e.laenge - (b - s), t = p.r > 0 ? x : p.e.laenge - x;
+        if (t < 3 || t > p.e.laenge - 3 || p.e.punkte[Math.round(t / p.e.laenge * (p.e.punkte.length - 1))].tunnel) continue;
+        (p.e.sig ??= []).push(t); da.push(s); zahl++; break;
+      }
+    }
+    if (zahl) this.stand++;
+    return zahl;
+  }
+  alleSignale() { const sah = new Set(); for (const e of this.kanten.values()) if (!e.fest && !sah.has(e.id)) { for (const p of this.strecke(e)) sah.add(p.e.id); this.autoSignale(e); } }
+  /** Setzt ein Signal nahe einer Stelle oder entfernt das vorhandene; liefert eine Meldung. */
+  signalTippen(o) {
+    const e = this.kanten.get(o.id), alt = (e.sig ?? []).findIndex(s => Math.abs(s - o.s) < 9);
+    if (alt >= 0) { e.sig.splice(alt, 1); this.stand++; return 'weg'; }
+    if (e.fest) return 'Im Bahnhof stehen die Signale von selbst';
+    let a = 0; const l = this.strecke(e), i = l.findIndex(p => p.e === e), vor = l.slice(0, i).reduce((q, p) => q + p.e.laenge, 0) + o.s, G = l.reduce((q, p) => q + p.e.laenge, 0);
+    for (const { e: k, r } of l) { for (const s of k.sig ?? []) if (Math.abs(a + (r > 0 ? s : k.laenge - s) - vor) < 25) return 'Zu nah am nächsten Signal'; a += k.laenge; }
+    if (vor < 25 || vor > G - 25) return 'Zu nah an Weiche oder Bahnhof';
+    (e.sig ??= []).push(klemme(o.s, 3, e.laenge - 3)); this.stand++; return 'neu';
+  }
+
   // ---------- Fahren ----------
   /** Nächste Kante hinter dem Ende von (e, r); r = 1 fährt von a nach b. */
   folge(id, r, wunsch) {
@@ -299,6 +365,7 @@ export class Netz {
     const k = this.kanten.get(l[i]);
     return { e: k.id, r: k.a.n === n.id && k.a.s === s ? 1 : -1, knoten: n, seite: s, i };
   }
+  /** Kürzester Weg; frei(kante, richtung) und freiKnoten(knoten, von, nach) schließen besetzte Teile aus. */
   weg(starts, ziele, frei, freiKnoten = () => true) {
     // Dijkstra über (Kante, Fahrtrichtung).
     const best = new Map(), offen = [];
@@ -315,11 +382,10 @@ export class Netz {
         return { start: l[0].start, weg: l.slice(1).map(({ e, r }) => ({ e, r })), laenge: d };
       }
       const e = this.kanten.get(b.seg.e), o = b.seg.r > 0 ? e.b : e.a, n = this.knoten.get(o.n);
-      if (!freiKnoten(n.id)) continue;
       for (const id of n.seiten[1 - o.s]) {
-        if (!frei(id)) continue;
-        const k = this.kanten.get(id);
-        rein(id * 2 + (k.a.n === n.id && k.a.s === 1 - o.s ? 1 : 0), d + k.laenge, key, { e: id, r: k.a.n === n.id && k.a.s === 1 - o.s ? 1 : -1 });
+        const k = this.kanten.get(id), r = k.a.n === n.id && k.a.s === 1 - o.s ? 1 : -1;
+        if (!frei(id, r) || !freiKnoten(n.id, b.seg.e, id)) continue;
+        rein(id * 2 + (r > 0 ? 1 : 0), d + k.laenge, key, { e: id, r });
       }
     }
     return null;
@@ -345,7 +411,7 @@ export class Netz {
     return {
       nr: this.nr,
       kn: [...this.knoten.values()].map(n => [n.id, r(n.x), r(n.y), r(n.z), n.w, n.seiten, n.stellung, n.fest ? 1 : 0]),
-      ka: [...this.kanten.values()].map(e => [e.id, e.a.n, e.a.s, e.b.n, e.b.s, r(e.p1.x), r(e.p1.z), r(e.p2.x), r(e.p2.z), this.bruecken(e), e.fest ? 1 : 0, e.halt ?? -1, this.laeufe(e.punkte, 'tunnel')]),
+      ka: [...this.kanten.values()].map(e => [e.id, e.a.n, e.a.s, e.b.n, e.b.s, r(e.p1.x), r(e.p1.z), r(e.p2.x), r(e.p2.z), this.bruecken(e), e.fest ? 1 : 0, e.halt ?? -1, this.laeufe(e.punkte, 'tunnel'), (e.sig ?? []).map(v => Math.round(v * 10) / 10)]),
     };
   }
   laden(d) {
@@ -353,8 +419,8 @@ export class Netz {
     this.knoten.clear();
     this.nr = d.nr;
     for (const [id, x, y, z, w, seiten, stellung, fest] of d.kn) this.knoten.set(id, { id, x, y, z, w, seiten, stellung, fest: !!fest });
-    for (const [id, an, as, bn, bs, x1, z1, x2, z2, br, fest, halt, tu] of d.ka)
-      this.kanteFertig({ id, a: { n: an, s: as }, b: { n: bn, s: bs }, p1: { x: x1, z: z1 }, p2: { x: x2, z: z2 }, br, tu, fest: !!fest, ...(halt >= 0 ? { halt } : {}) });
+    for (const [id, an, as, bn, bs, x1, z1, x2, z2, br, fest, halt, tu, sig] of d.ka)
+      this.kanteFertig({ id, a: { n: an, s: as }, b: { n: bn, s: bs }, p1: { x: x1, z: z1 }, p2: { x: x2, z: z2 }, br, tu, sig: sig ?? [], fest: !!fest, ...(halt >= 0 ? { halt } : {}) });
     this.welt.anpassen(null, { x0: -1e9, x1: 1e9, z0: -1e9, z1: 1e9 });
     for (const e of this.kanten.values()) this.zeichnen(e);
   }

@@ -9,6 +9,9 @@ import { Zug, Leitung, LOKS, WAGEN } from './zug.js';
 import { Flotte } from './modelle.js';
 import { Himmel } from './himmel.js';
 import { Rauch } from './rauch.js';
+import { Signale } from './signale.js';
+import { Tageslauf } from './licht.js';
+import { uhrzeit, dauer, REGELN, TAKTE } from './fahrplan.js';
 import { texturenErzeugen, uni } from './stoffe.js';
 import { ton } from './ton.js';
 
@@ -22,9 +25,9 @@ const icon = n => `<svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-${n
 
 // Grafikstufen: Auflösung, Schattenkarte, Schattenweite, Spiegelung, Gras, Weite der feinen Bäume und Gleise
 const STUFEN = {
-  hoch: { name: 'Hoch', dpr: 2, schatten: 2048, spiegel: 0.5, gras: 6500, baum: 85, gleis: 70, wald: 560 },
-  mittel: { name: 'Mittel', dpr: 1.5, schatten: 1536, spiegel: 0.35, gras: 2500, baum: 55, gleis: 45, wald: 440 },
-  niedrig: { name: 'Niedrig', dpr: 1.15, schatten: 1024, spiegel: 0, gras: 0, baum: 26, gleis: 26, wald: 320 },
+  hoch: { name: 'Hoch', dpr: 2, schatten: 2048, spiegel: 0.5, gras: 6500, baum: 85, gleis: 70, wald: 560, lampen: 14 },
+  mittel: { name: 'Mittel', dpr: 1.5, schatten: 1536, spiegel: 0.35, gras: 2500, baum: 55, gleis: 45, wald: 440, lampen: 8 },
+  niedrig: { name: 'Niedrig', dpr: 1.15, schatten: 1024, spiegel: 0, gras: 0, baum: 26, gleis: 26, wald: 320, lampen: 4 },
 };
 const REIHE = Object.keys(STUFEN);
 
@@ -43,6 +46,7 @@ const AUFTRAEGE = [
   { text: 'Grabe einen Tunnel', geld: 15000, stand: s => [...s.netz.kanten.values()].some(e => e.tu?.length) ? 1 : 0, ziel: 1 },
   { text: 'Baue ein Lagerhaus', geld: 15000, stand: s => s.welt.betriebe.some(b => b.lagerhaus && !b.weg) ? 1 : 0, ziel: 1 },
   { text: 'Schließe zehn Orte an dein Netz an', geld: 50000, stand: s => s.welt.betriebe.filter(b => !b.weg && !b.eigen && b.enden?.some(k => s.netz.knoten.get(k)?.seiten.every(q => q.length))).length, ziel: 10 },
+  { text: 'Lass eine Linie im Takt fahren', geld: 20000, stand: s => s.zuege.some(z => z.auto && z.takt && z.plan.length > 1) ? 1 : 0, ziel: 1 },
   { text: 'Verdiene insgesamt 1.000.000 €', geld: 100000, stand: s => Math.round(s.stat.umsatz), ziel: 1000000 },
 ];
 
@@ -57,9 +61,9 @@ class Spiel {
     this.szene = new THREE.Scene();
     this.auge = new THREE.PerspectiveCamera(46, 1, 0.3, 3200);
     this.auge.layers.enable(1); // Gras; fehlt im Spiegelbild
-    this.himmel = new Himmel(r, this.szene); this.rauch = new Rauch(this.szene); this.flotte = new Flotte(this.szene); this.leitung = new Leitung(this); this.markt = new Markt(this); this.karte = new Karte(this); this.karte.neu();
-    this.sicht = new THREE.Frustum(); this.blick = new Blick(); this.messung = { bilder: 0, zeit: 0, ruhe: 3 }; this.zeigeFps = false; this.stufe = 'hoch';
-    const g = this.gespeichert()?.grafik; if (g && STUFEN[g.stufe]) { this.stufe = g.stufe; this.zeigeFps = !!g.fps; }
+    this.himmel = new Himmel(r, this.szene); this.rauch = new Rauch(this.szene); this.flotte = new Flotte(this.szene); this.leitung = new Leitung(this); this.signale = new Signale(this.szene); this.tageslauf = new Tageslauf(this); this.markt = new Markt(this); this.karte = new Karte(this); this.karte.neu();
+    this.sicht = new THREE.Frustum(); this.blick = new Blick(); this.messung = { bilder: 0, zeit: 0, ruhe: 3 }; this.zeigeFps = false; this.immerTag = false; this.stufe = 'hoch';
+    const g = this.gespeichert()?.grafik; if (g && STUFEN[g.stufe]) { this.stufe = g.stufe; this.zeigeFps = !!g.fps; this.immerTag = !!g.tag; }
     this.kam = { x: 0, z: 0, y: 6, weit: 150, dreh: 0.6, neig: 0.72, art: 'frei', off: 0 };
     this.laeuft = false; this.zeit = 1; this.modus = 'schau'; this.blatt = null;
     this.meldungen = new Map();
@@ -84,7 +88,7 @@ class Spiel {
     this.netz = new Netz(this.welt, this.szene);
     for (const b of this.welt.betriebe) { this.netz.bahnhof(b); for (const g of Object.keys(BETRIEBE[b.art].gibt)) b.lager[g] = 20; }
     Object.assign(this, { zuege: [], zugNr: 1, geld: 45000, frei: false, auftrag: 0, stat: { holz: 0, bretter: 0, personen: 0, stein: 0, kohle: 0, umsatz: 0 }, bau: null, weg: null, bhf: null, pinsel: null, gewaehlt: null });
-    this.markt.uhr = 0; this.karte.neu(); this.erkundet = null;
+    this.markt.uhr = 0; this.minute = 7.5 * 60; this.rang = 0; this.karte.neu(); this.erkundet = null;
     const a = this.welt.betriebe[0], b = this.welt.betriebe[1];
     Object.assign(this.kam, { x: (a.x + b.x) / 2, z: (a.z + b.z) / 2, art: 'frei', weit: 190, neig: 0.4, dreh: Math.atan2(b.x - a.x, b.z - a.z) + 0.35 });
     for (const o of this.welt.betriebe) this.karte.erkunden(o.x, o.z, 260);
@@ -110,13 +114,13 @@ class Spiel {
     if (!this.laeuft) return;
     const { x, z, weit, dreh, neig } = this.kam;
     const orte = this.welt.betriebe.slice(6).map(b => b.eigen ? { x: b.x, z: b.z, y: b.y, w: b.w, ort: b.ort, g: b.gleiseZahl, l: b.laenge, weg: b.weg ? 1 : 0, lh: b.lagerhaus ? 1 : 0, st: b.stapel, en: b.enden } : { a: b.gebiet, en: b.enden, lh: b.lagerhaus ? 1 : 0, st: b.stapel });
-    const d = JSON.stringify({ v: 2, seed: this.welt.seed, orte, tal: this.welt.betriebe.slice(0, 6).map(b => [b.x, b.z, b.w, b.y, b.ort]), start: this.welt.betriebe.slice(0, 6).map(b => [b.lagerhaus ? 1 : 0, b.stapel ?? 0]), form: this.welt.erde.sichernDelta(), markt: [this.markt.uhr, this.welt.betriebe.map(b => b.markt ?? 0)], karte: [...this.karte.gesehen], frei: this.frei, geld: this.geld, auftrag: this.auftrag, stat: this.stat, zugNr: this.zugNr, lager: this.welt.betriebe.map(b => b.lager), netz: this.netz.sichern(), zuege: this.zuege.map(z => z.sichern()), kam: { x, z, weit, dreh, neig }, grafik: { stufe: this.stufe, fps: this.zeigeFps }, ...(this.alt ? { alt: this.alt } : {}) });
+    const d = JSON.stringify({ v: 3, minute: Math.round(this.minute * 10) / 10, seed: this.welt.seed, orte, tal: this.welt.betriebe.slice(0, 6).map(b => [b.x, b.z, b.w, b.y, b.ort]), start: this.welt.betriebe.slice(0, 6).map(b => [b.lagerhaus ? 1 : 0, b.stapel ?? 0]), form: this.welt.erde.sichernDelta(), markt: [this.markt.uhr, this.welt.betriebe.map(b => b.markt ?? 0)], karte: [...this.karte.gesehen], frei: this.frei, geld: this.geld, auftrag: this.auftrag, stat: this.stat, zugNr: this.zugNr, lager: this.welt.betriebe.map(b => b.lager), netz: this.netz.sichern(), zuege: this.zuege.map(z => z.sichern()), kam: { x, z, weit, dreh, neig }, grafik: { stufe: this.stufe, fps: this.zeigeFps, tag: this.immerTag }, ...(this.alt ? { alt: this.alt } : {}) });
     window.GESPEICHERT = nativ ? d : undefined;
     try { localStorage.setItem(SCHLUESSEL, d); } catch { /* Speicher gesperrt */ }
     melde({ typ: 'sichern', daten: d });
   }
   laden(d) {
-    if (d.v !== 1 && d.v !== 2) throw new Error('Unbekannte Version des Spielstands: ' + d.v);
+    if (![1, 2, 3].includes(d.v)) throw new Error('Unbekannte Version des Spielstands: ' + d.v);
     this.neueWelt(d.seed, d);
     this.zuege = [];
     for (const z of d.zuege) this.zuege.push(new Zug(this, z));
@@ -135,12 +139,13 @@ class Spiel {
     d.lager.forEach((l, i) => { if (B[i]) B[i].lager = l; });
     if (d.markt) { this.markt.uhr = d.markt[0]; d.markt[1].forEach((m, i) => { if (m && B[i]) B[i].markt = m; }); }
     if (d.karte) this.karte.gesehen = new Set(d.karte);
-    W.felder.clear(); this.netz.laden(d.netz);
+    this.minute = d.minute ?? this.minute;
+    W.felder.clear(); this.netz.laden(d.netz); if (d.v < 3) this.netz.alleSignale();
     for (const b of B) b.gleise = []; for (const e of this.netz.kanten.values()) if (e.halt !== undefined) B[e.halt].gleise.push(e.id);
     Object.assign(this.kam, d.kam);
   }
   starten() {
-    this.laeuft = true;
+    this.laeuft = true; $('uhr').textContent = uhrzeit(Math.floor(this.minute));
     document.body.classList.add('laeuft');
     this.kam.neig = Math.max(this.kam.neig, 0.75);
     this.setzeModus('schau'); this.kopf(); this.auftragPruefen(); this.sichern();
@@ -156,11 +161,12 @@ class Spiel {
     this.lohn.summe += preis; this.lohn.uhr = 0.9;
   }
   wirtschaft(dt) {
-    this.markt.tick(dt);
+    this.markt.tick(dt); this.minute += dt;
     for (const b of this.welt.betriebe) {
       if (b.eigen) continue;
       const a = BETRIEBE[b.art], P = this.markt.platz(b);
-      for (const [g, r] of Object.entries(a.gibt)) b.lager[g] = Math.min(Math.max(P, b.lager[g] ?? 0), (b.lager[g] ?? 0) + r * dt);
+      const nachts = this.minute % 1440 < 300 || this.minute % 1440 > 1320 ? 0.5 : 1; // nachts reisen weniger Leute
+      for (const [g, r0] of Object.entries(a.gibt)) { const r = g === 'personen' ? r0 * nachts : r0; b.lager[g] = Math.min(Math.max(P, b.lager[g] ?? 0), (b.lager[g] ?? 0) + r * dt); }
       if (a.macht && b.lager.holz > 0 && (b.lager.bretter ?? 0) < P) { const m = Math.min(b.lager.holz, a.macht.rate * dt); b.lager.holz -= m; b.lager.bretter = (b.lager.bretter ?? 0) + m; }
     }
     if (this.lohn && (this.lohn.uhr -= dt) <= 0) {
@@ -208,7 +214,7 @@ class Spiel {
     this.welt.wasser.stufe(q.spiegel);
     Object.assign(this.welt.natur, { nahWeite: q.baum, grasZahl: q.gras, weite: q.wald }); uni.waldWeite.value = q.wald; this.welt.natur.ort.x = this.welt.natur.grasOrt.x = 1e9;
     this.netz.oberbau.weite = q.gleis; this.netz.oberbau.nr = -1;
-    this.messung.ruhe = 3; this.groesse();
+    this.lampenZahl = q.lampen; this.messung.ruhe = 3; this.groesse();
   }
   /** Misst die Bilder je Sekunde und schaltet bei dauerhaft unter 45 eine Stufe herunter. */
   messen(dt) {
@@ -228,7 +234,7 @@ class Spiel {
     if (this.laeuft) {
       for (let i = 0; i < this.zeit; i++) { this.wirtschaft(dt); for (const z of this.zuege) z.tick(dt); }
       this.uhr = (this.uhr ?? 0) + dt;
-      if (this.uhr > 0.25) { this.uhr = 0; this.auftragPruefen(); this.blattAktuell(); this.umsehen(); }
+      if (this.uhr > 0.25) { this.uhr = 0; $('uhr').textContent = uhrzeit(Math.floor(this.minute)); this.auftragPruefen(); this.blattAktuell(); this.umsehen(); }
       this.formen(dt);
     } else this.kam.dreh += dt * 0.05;
     if (this.karte.offen) { this.geraeusche(dt); this.karte.zeichnen(); return; }
@@ -237,10 +243,10 @@ class Spiel {
     if (this.laeuft) this.ueberlagern();
   }
   zeichnen(dt) {
-    uni.zeit.value += dt;
+    uni.zeit.value += dt; this.tageslauf.aktuell(dt, this.minute);
     const k = this.auge; this.sichtNeu(); this.blick.neu(k);
     this.flotte.beginn(); for (const z of this.zuege) this.flotte.zug(z, this.blick); this.flotte.ende();
-    this.welt.aktuell(k, this.sicht); this.netz.oberbau.aktuell(this.blick, this.netz); this.welt.natur.aktuell(this.blick, this.kam, k); this.welt.wasser.aktuell(k, this.blick);
+    this.welt.aktuell(k, this.sicht); this.netz.oberbau.aktuell(this.blick, this.netz); this.signale.aktuell(this.netz, this.zuege, this.blick, dt); this.welt.natur.aktuell(this.blick, this.kam, k); this.welt.wasser.aktuell(k, this.blick);
     const r = this.renderer; r.info.reset(); r.render(this.szene, k);
     this.info = { aufrufe: r.info.render.calls, dreiecke: r.info.render.triangles };
   }
@@ -409,6 +415,7 @@ class Spiel {
     if (this.modus === 'abriss') return this.abrissTipp(p);
     if (this.modus === 'bahnhof') return this.bahnhofTipp(p);
     if (this.modus === 'gelaende') return;
+    if (this.modus === 'signal') return this.signalTipp(p);
     let best = null, d = 38;
     for (const z of this.zuege) for (const n of z.netze) { const s = this.aufSchirm(n.position.x, n.position.y + 1.5, n.position.z), q = Math.hypot(s.x - e.clientX, s.y - e.clientY); if (s.da && q < d) { d = q; best = z; } }
     if (best) { ton.klick(); this.zeigeZug(best); } else if (this.kam.art === 'frei') this.schliessen();
@@ -459,6 +466,7 @@ class Spiel {
     const wahl = $('l-wahl'); wahl.hidden = !['bahnhof', 'gelaende'].includes(this.modus); if (!wahl.hidden) return this.wahlLeiste();
     const t = $('l-text'), u = $('l-unter'), ja = $('l-ja');
     $('l-hoehe').hidden = true; ja.hidden = true; $('l-nein').hidden = false;
+    if (this.modus === 'signal') { t.textContent = 'Gleis antippen, um ein Signal zu setzen'; u.textContent = `Nochmal antippen entfernt es. Zwischen zwei Signalen fährt immer nur ein Zug${this.frei ? '' : `, Preis ${euro(600)}`}.`; $('l-nein').hidden = true; return; }
     if (this.modus === 'abriss') {
       t.textContent = this.weg ? 'Dieses Gleis abreißen?' : 'Gleis zum Abreißen antippen';
       if (this.weg?.bhf) t.textContent = `${this.weg.bhf.ort} abreißen?`;
@@ -525,7 +533,7 @@ class Spiel {
     for (const id of k) { const e = this.netz.kanten.get(id); this.netz.knoten.get(e.a.n).fest = this.netz.knoten.get(e.b.n).fest = false; }
     for (const id of k) this.netz.abreissen(id);
     b.weg = true; W.erde.eigenWeg(b); W.bildWeg(b); b.schild.remove(); W.anpassen(null, { x0: b.x - 90, x1: b.x + 90, z0: b.z - 90, z1: b.z + 90 }, true);
-    for (const z of this.zuege) if (z.plan.includes(b.id)) { z.plan = z.plan.filter(i => i !== b.id); z.idx = 0; z.weg = null; }
+    for (const z of this.zuege) if (z.plan.includes(b.id)) { z.regeln = z.regeln.filter((_, i) => z.plan[i] !== b.id); z.plan = z.plan.filter(i => i !== b.id); z.weg = null; z.zeiten.neu(); }
     if (!this.frei) this.geld += this.weg.wert; this.weg = null; this.vorschau(); this.kopf(); ton.bauen(); this.bauLeiste(); this.sichern();
   }
   // ---------- Gelände formen ----------
@@ -567,6 +575,14 @@ class Spiel {
     if (k.dataset.a === 'w') this.bhf.w += v * Math.PI / 12; else this.bhf[k.dataset.a] = +v;
     this.bahnhofPlanen();
   }
+  signalTipp(p) {
+    let best = null, d = this.fang(); // nur offene Strecke, Bahnhöfe haben eigene Signale
+    for (const e of this.netz.kanten.values()) if (e.box.x0 - d < p.x && e.box.x1 + d > p.x && e.box.z0 - d < p.z && e.box.z1 + d > p.z) for (const q of e.punkte) { const w = Math.hypot(q.x - p.x, q.z - p.z); if (w < d) { d = w; best = { id: e.id, s: q.s, tunnel: q.tunnel }; } }
+    if (!best) return; if (best.tunnel) return this.melden('Im Tunnel geht das nicht');
+    if (!this.frei && this.geld < 600) return this.melden('Nicht genug Geld', 'geld');
+    const r = this.netz.signalTippen(best); if (r === 'neu') { this.zahlen(600); ton.bauen(); } else if (r === 'weg') ton.klick(); else return this.melden(r);
+    melde({ typ: 'tippen' }); this.sichern();
+  }
   abrissTipp(p) {
     const s = this.welt.betriebe.find(b => { if (!b.eigen || b.weg) return false; const [u, v] = this.welt.zuLokal(b, p.x, p.z); return Math.abs(u) < b.laenge / 2 + 4 && Math.abs(v) < b.hv - 3; });
     if (s) { this.weg = { bhf: s, wert: Math.round((5000 + s.gleiseZahl * 1500) / 200) * 100 + (s.lagerhaus ? 7500 : 0) }; this.vorschau(s.gleise.flatMap(i => this.netz.kanten.get(i).punkte.slice(0, -1)), '#e2231a'); this.bauLeiste(); ton.klick(); return; }
@@ -588,17 +604,19 @@ class Spiel {
   kopfzeile(t, u) { return `<header><div><h2>${sauber(t)}</h2><p id="b-unter">${sauber(u)}</p></div><button class="rund" data-t="zu" aria-label="Schließen">${icon('zu')}</button></header>`; }
   zeigeBetrieb(b) {
     if (this.modus !== 'schau') this.setzeModus('schau');
-    this.kam.art = 'frei'; this.betrieb = b; this.kauf = { lok: 'dampf', wagen: (g => g.includes('personen') || !g.length ? ['personen', 'personen'] : g.includes('holz') || g.includes('bretter') ? ['rungen', 'rungen', 'rungen'] : ['lore', 'lore', 'lore'])(this.markt.gibt(b)) };
+    this.kam.art = 'frei'; if (this.betrieb !== b) this.tafel = false; this.betrieb = b; this.kauf = { lok: 'dampf', wagen: (g => g.includes('personen') || !g.length ? ['personen', 'personen'] : g.includes('holz') || g.includes('bretter') ? ['rungen', 'rungen', 'rungen'] : ['lore', 'lore', 'lore'])(this.markt.gibt(b)) };
     this.betriebBlatt();
   }
   laengste(b) { return Math.min(8, Math.floor(((b.laenge ?? 44) - 10) / 6.1)); }
   betriebBlatt() {
     const b = this.betrieb, M = this.markt, k = this.kauf, preis = LOKS[k.lok].preis + k.wagen.reduce((s, w) => s + WAGEN[w].preis, 0), S = M.quellen(b);
     const farbe = g => `<i style="background:${GUETER[g].farbe}"></i>${GUETER[g].name}`, liste = (t, l) => l.length ? `<section><h3>${t}</h3><ul class="gut">${l.join('')}</ul></section>` : '';
+    const reiter = `<div class="teil"><button data-t="reiter" data-w="" aria-pressed="${!this.tafel}">Bahnhof</button><button data-t="reiter" data-w="1" aria-pressed="${!!this.tafel}">Fahrplan</button></div>`;
+    if (this.tafel) { this.zeigen('betrieb', this.kopfzeile(b.name, '') + reiter + '<div id="tafel"></div>'); this.blattAktuell(); return; }
     const holen = M.gibt(b).map(g => `<li>${farbe(g)}<b data-lager="${g}"></b></li>`), braucht = M.bedarf(b).map(g => `<li>${farbe(g)}<b data-preis="${g}"></b></li>`);
     const info = b.eigen ? (S.length ? `Bedient ${S.map(q => q.name).join(', ')}` : 'Kein Betrieb in der Nähe') : b.art === 'dorf' ? 'Dorf mit Bahnhof' : { wald: 'Hier wird Holz geschlagen', saege: 'Macht aus Holz Bretter', bruch: 'Hier wird Stein gebrochen', zeche: 'Hier wird Kohle gefördert' }[b.art];
-    this.zeigen('betrieb', this.kopfzeile(b.name, info) +
-      `<div class="zwei">${liste('Zum Abholen', holen)}${liste('Preis je Stück', braucht)}</div>
+    this.zeigen('betrieb', this.kopfzeile(b.name, info) + reiter +
+      `<div class="zwei" style="margin-top:12px">${liste('Zum Abholen', holen)}${liste('Preis je Stück', braucht)}</div>
       ${b.lagerhaus ? `<h3>Lagerhaus</h3><p class="hin" id="b-lager"></p>` : `<div class="reihe"><button data-t="lagerhaus">Lagerhaus bauen${this.frei ? '' : ' für ' + euro(15000)}</button></div>`}
       ${b.eigen ? `<div class="reihe"><label class="feld">Name<input id="b-name" maxlength="18" autocomplete="off" enterkeyhint="done"></label></div>` : ''}
       <h3>Zug kaufen</h3>
@@ -608,18 +626,57 @@ class Spiel {
     if (b.eigen) { const f = $('b-name'); f.value = b.ort; f.onchange = () => { const n = f.value.trim(); if (!n) { f.value = b.ort; return; } b.ort = n; this.welt.benennen(b); b.schild.firstChild.textContent = b.name; this.welt.neuZeigen(b); document.querySelector('#blatt h2').textContent = b.name; this.sichern(); }; f.onkeydown = e => { if (e.key === 'Enter') f.blur(); }; }
     this.blattAktuell();
   }
-  zeigeZug(z) { if (this.modus !== 'schau') this.setzeModus('schau'); this.gewaehlt = z; this.zugBlatt(); if (this.kam.art === 'frei') { this.kam.art = 'folgen'; this.kam.off = 0.5; this.kam.weit = Math.min(this.kam.weit, 48); this.kam.neig = Math.min(this.kam.neig, 0.5); } }
+  zeigeZug(z) { if (this.modus !== 'schau') this.setzeModus('schau'); if (this.gewaehlt !== z) { this.offenerHalt = null; this.haltWahl = false; } this.gewaehlt = z; this.zugBlatt(); if (this.kam.art === 'frei') { this.kam.art = 'folgen'; this.kam.off = 0.5; this.kam.weit = Math.min(this.kam.weit, 48); this.kam.neig = Math.min(this.kam.neig, 0.5); } }
   zugBlatt() {
-    const z = this.gewaehlt, B = this.welt.betriebe;
+    const z = this.gewaehlt;
     const hand = `<div class="fahren"><label for="regler">Regler</label><input id="regler" type="range" min="0" max="100" value="${z.regler * 100}"><button data-t="halt" class="rot">Halt</button></div>
       <div class="reihe vier"><button data-t="richtung">${icon('wenden')}<span id="z-richtung">${z.dir > 0 ? 'Vorwärts' : 'Rückwärts'}</span></button><button data-t="weiche" id="z-weiche">${icon('weiche')}<span>Weiche</span></button><button data-t="pfeife">${icon('pfeife')}<span>Pfeife</span></button><button data-t="abwerfen">${icon('tief')}<span>Abladen</span></button></div>`;
-    const plan = `<p class="hin">Tippe die Halte in der Reihenfolge an, in der der Zug fahren soll.</p><div class="halte">${B.filter(b => !b.weg && this.erreichbar(z, b)).map(b => { const n = z.plan.flatMap((p, i) => p === b.id ? [i + 1] : []); return `<button data-t="plan" data-w="${b.id}" aria-pressed="${n.length > 0}"><b>${n.join(', ') || '+'}</b>${sauber(b.name)}</button>`; }).join('')}</div>
-      <div class="reihe"><button data-t="leeren">Leeren</button></div>`;
+    const plan = z.auto ? this.planHtml(z) : '', oben = this.blatt === 'zug' ? $('blatt').scrollTop : 0;
     this.zeigen('zug', this.kopfzeile(z.name, '') +
       `<div class="teil"><button data-t="hand" aria-pressed="${!z.auto}">Selbst fahren</button><button data-t="auto" aria-pressed="${z.auto}">Nach Fahrplan</button></div>${z.auto ? plan : hand}
       <ul class="ladung">${z.wagen.map((w, i) => `<li data-wagen="${i}"></li>`).join('')}</ul>
       <div class="reihe"><button data-t="folgen" aria-pressed="${this.kam.art === 'folgen'}">${icon('kamera')}<span>Verfolgen</span></button><button data-t="stand" aria-pressed="${this.kam.art === 'stand'}">${icon('stand')}<span>Führerstand</span></button><button data-t="verkaufen">${icon('geld')}<span>Verkaufen</span></button></div>`);
-    this.blattAktuell();
+    $('blatt').scrollTop = oben; this.blattAktuell();
+  }
+  /** Ändert den Plan eines Zugs und aller Züge seiner Linie. */
+  planAendern(z, f, neu = true) { for (const q of this.zuege) if (q === z || (q.linie === z.linie && z.takt)) { f(q); if (neu) q.zeiten.neu(); } this.sichern(); }
+  /** Kauft einen gleichen Zug, der dieselbe Linie um einen Takt versetzt fährt. */
+  taktzug(z) {
+    const B = this.welt.betriebe, voll = new Set(this.zuege.flatMap(x => x.belegt())), preis = LOKS[z.art].preis + z.wagen.reduce((s, x) => s + WAGEN[x.art].preis, 0);
+    for (const id of new Set(z.plan)) {
+      const g = B[id].gleise.find(x => !voll.has(x)); if (!g || !this.leitung.passtNoch(z.plan, id)) continue;
+      if (!this.zahlen(preis)) return;
+      const n = Zug.neu(this, z.art, z.wagen.map(w => w.art), g); Object.assign(n, { auto: true, plan: [...z.plan], regeln: z.regeln.map(r => ({ ...r })), takt: z.takt, start: z.start, linie: z.linie, farbe: z.farbe });
+      n.zeiten.neu(); this.zuege.push(n); ton.pfiff(n.art); this.melden(`${n.name} fährt jetzt mit`); this.sichern(); this.zugBlatt(); return;
+    }
+    this.melden('Mehr Züge würden sich gegenseitig blockieren. Baue mehr Bahnhofsgleise.', 'platz', 3600);
+  }
+  tafelZeichnen() {
+    const b = this.betrieb, B = this.welt.betriebe, l = this.zuege.flatMap(z => z.zeiten.halte(b.id)).sort((p, q) => p.ab + p.spaet - q.ab - q.spaet).slice(0, 9), jetzt = this.minute;
+    const zeilen = l.map(h => {
+      const n = h.z.plan.length, nach = B[h.z.plan[(h.i + 1) % n]], kante = h.da ? h.z.pfad.map(p => p.e).find(e => b.gleise.includes(e)) : h.z.weg && h.z.ziel?.id === b.id ? h.z.zielKante : null, gl = b.gleise.indexOf(kante);
+      const lage = h.etwa ? (h.da ? 'steht' : `in ${Math.max(1, Math.round((h.an ?? h.ab) - jetzt))} min`) : h.spaet > 1 ? `+${h.spaet}` : 'pünktlich';
+      return `<tr><td>${h.etwa ? '' : `<small>an ${uhrzeit(h.an)}</small>`}<b>${h.etwa ? 'ca. ' : ''}${uhrzeit(h.ab)}</b></td><td><b>${sauber(nach.ort)}</b><small>${sauber(h.z.name)}${h.z.takt ? `, alle ${dauer(h.z.takt)}` : ''}</small></td><td>${gl >= 0 ? gl + 1 : ''}</td><td class="${h.spaet > 1 && !h.etwa ? 'spaet' : ''}">${lage}</td></tr>`;
+    }).join('');
+    const html = `<header><b>Abfahrt</b><b>${uhrzeit(Math.floor(jetzt))}</b></header>` + (l.length ? `<table><thead><tr><th>Zeit</th><th>Nach</th><th>Gleis</th><th></th></tr></thead><tbody>${zeilen}</tbody></table>` : '<p>Hier hält noch kein Zug nach Fahrplan.</p>'), t = $('tafel');
+    if (t && t.dataset.h !== html) { t.dataset.h = html; t.innerHTML = html; }
+  }
+  /** Halte, Takt und Regeln des gewählten Zugs. */
+  planHtml(z) {
+    const B = this.welt.betriebe, F = z.zeiten, n = z.plan.length, fest = z.takt && n > 1; if (fest) F.ausrichten();
+    const wahl = `<p class="hin">${n < 2 ? 'Tippe nacheinander die Halte an.' : 'Welcher Halt soll dazukommen?'}</p><div class="halte">${B.filter(b => !b.weg && this.erreichbar(z, b)).map(b => { const k = z.plan.flatMap((p, i) => p === b.id ? [i + 1] : []); return `<button data-t="plan" data-w="${b.id}" aria-pressed="${k.length > 0}"><b>${k.join(', ') || '+'}</b>${sauber(b.name)}</button>`; }).join('')}</div>`;
+    const u = n > 1 ? F.umlauf() : null, zeilen = z.plan.map((p, i) => {
+      const r = F.regel(i), auf = this.offenerHalt === i, zeit = fest ? `<span class="zeit"><small>an ${uhrzeit(F.soll('an', i, i === 0 ? z.runde + 1 : z.runde))}</small><b>ab ${uhrzeit(F.soll('ab', i, i === 0 ? z.runde + 1 : z.runde))}</b></span>` : `<span class="zeit"><small>${REGELN[r.r]}</small></span>`;
+      return `<li class="${auf ? 'auf' : ''}"><button data-t="halt_" data-w="${i}" aria-expanded="${auf}"><b>${i + 1}</b><span>${sauber(B[p].ort)}${fest && r.r !== 'sofort' ? `<small>${REGELN[r.r]}</small>` : ''}</span>${zeit}</button>${auf ? `<div class="wahl drei">${Object.entries(REGELN).map(([k, t]) => `<button data-t="regel" data-w="${k}" aria-pressed="${r.r === k}">${t}</button>`).join('')}</div>
+        <div class="stell"><span>Hält mindestens</span><button data-t="dauer" data-w="-2" aria-label="Kürzer">${icon('minus')}</button><output>${r.h} min</output><button data-t="dauer" data-w="2" aria-label="Länger">${icon('plus')}</button></div>
+        ${fest ? `<div class="stell"><span>Abfahrt</span><button data-t="abfahrt" data-w="-5" aria-label="Früher">${icon('minus')}</button><output>${uhrzeit(F.soll('ab', i, i === 0 ? z.runde + 1 : z.runde))}</output><button data-t="abfahrt" data-w="5" aria-label="Später">${icon('plus')}</button></div>` : ''}
+        <div class="reihe"><button data-t="haltweg">Halt entfernen</button></div>` : ''}</li>`;
+    }).join('');
+    const linie = this.zuege.filter(q => q.linie === z.linie && q.auto).length, platz = [...new Set(z.plan)].reduce((a, p) => a + B[p].gleise.length, 0) - 1, preis = LOKS[z.art].preis + z.wagen.reduce((s, x) => s + WAGEN[x.art].preis, 0);
+    return (n ? `<ol class="plan">${zeilen}</ol>` : '') + (n < 2 || this.haltWahl ? wahl : '') + (n > 1 ? `<div class="reihe"><button data-t="haltdazu">${this.haltWahl ? 'Fertig' : 'Halt hinzufügen'}</button></div>
+      <h3>Takt</h3><div class="takt">${TAKTE.map(t => `<button data-t="takt" data-w="${t}" aria-pressed="${z.takt === t}">${t ? dauer(t) : 'Ohne'}</button>`).join('')}</div>
+      <p class="hin">${!z.takt ? 'Der Zug fährt, sobald er fertig ist.' : u.konflikt ? `Die Strecke ist eingleisig, bei diesem Takt kämen sich Züge entgegen. ${F.passender(platz) ? `Alle ${dauer(F.passender(platz))} klappt es.` : 'Baue unterwegs einen Bahnhof zum Ausweichen oder ein zweites Gleis.'}` : u.zuege > platz ? `Dafür wären ${u.zuege} Züge nötig, an den Halten ist aber nur Platz für ${platz}. Nimm einen längeren Takt oder baue mehr Bahnhofsgleise.` : F.verspaetung >= 12 && z.runde > 1 ? `Der Zug ist ${F.verspaetung} min verspätet. Bleibt das so, ist der Takt für diese Strecke zu eng: Nimm einen längeren.` : linie >= u.zuege ? `Alle ${dauer(z.takt)} fährt ein Zug. ${linie > 1 ? `${linie} Züge teilen sich die Linie.` : ''}` : `Eine Runde dauert ${u.U % 60 ? u.U + ' min' : dauer(u.U)}. Für den Takt brauchst du ${u.zuege} Züge, ${linie === 1 ? 'einer fährt' : linie + ' fahren'} schon.`}</p>
+      ${z.takt && !u.konflikt && linie < Math.min(platz, u.zuege) ? `<button class="gross" data-t="verstaerken">Gleichen Zug kaufen${this.frei ? '' : ' für ' + euro(preis)}</button>` : ''}` : '');
   }
   /** Nur Bahnhöfe, zu denen vom Zug aus Gleise führen, oder die schon im Plan stehen. */
   erreichbar(z, b) { const p = z.pfad[0]; return z.plan.includes(b.id) || !!this.netz.weg([{ e: p.e, r: 1, d: 0 }, { e: p.e, r: -1, d: 0 }], new Set(b.gleise), () => true) || b.gleise.includes(p.e); }
@@ -634,19 +691,20 @@ class Spiel {
     this.pause = this.zeit; this.zeit = 0;
   }
   menueBlatt() {
-    this.zeigen('menue', this.kopfzeile('Pause', 'Das Spiel speichert von selbst') + `<h3>Grafik</h3><div class="wahl drei">${REIHE.map(n => `<button data-t="grafik" data-w="${n}" aria-pressed="${n === this.stufe}">${STUFEN[n].name}</button>`).join('')}</div><div class="reihe"><button data-t="fps" aria-pressed="${this.zeigeFps}">Bildrate einblenden</button></div><h3>So geht es</h3><ol class="hilfe"><li><b>Gleis:</b> offenes Ende antippen, Ziel antippen, Punkt zurechtziehen, „Bauen“.</li><li><b>Weiche:</b> Starte ein neues Gleis mitten auf einem alten. Der blaue Pfeil stellt sie um.</li><li><b>Brücke:</b> entsteht über Wasser und Tälern von selbst. Mit den Höhenpfeilen kommst du über andere Gleise.</li><li><b>Tunnel:</b> entsteht, wenn der Berg hoch genug über dem Gleis steht. Mit dem Pfeil nach unten legst du das Ziel tiefer.</li><li><b>Lagerhaus:</b> Züge laden dort ab, was unterwegs niemand kauft. Bei guten Preisen holst du es wieder ab.</li><li><b>Kamera:</b> ein Finger schiebt, zwei Finger zoomen, drehen und kippen.</li></ol><div class="reihe"><button data-t="titel">Zum Titelbild</button></div>`);
+    this.zeigen('menue', this.kopfzeile('Pause', 'Das Spiel speichert von selbst') + `<h3>Grafik</h3><div class="wahl drei">${REIHE.map(n => `<button data-t="grafik" data-w="${n}" aria-pressed="${n === this.stufe}">${STUFEN[n].name}</button>`).join('')}</div><div class="reihe"><button data-t="fps" aria-pressed="${this.zeigeFps}">Bildrate einblenden</button><button data-t="tag" aria-pressed="${!!this.immerTag}">Immer Tag</button></div><h3>So geht es</h3><ol class="hilfe"><li><b>Gleis:</b> offenes Ende antippen, Ziel antippen, Punkt zurechtziehen, „Bauen“.</li><li><b>Weiche:</b> Starte ein neues Gleis mitten auf einem alten. Der blaue Pfeil stellt sie um.</li><li><b>Brücke:</b> entsteht über Wasser und Tälern von selbst. Mit den Höhenpfeilen kommst du über andere Gleise.</li><li><b>Tunnel:</b> entsteht, wenn der Berg hoch genug über dem Gleis steht. Mit dem Pfeil nach unten legst du das Ziel tiefer.</li><li><b>Signale:</b> Zwischen zwei Signalen fährt immer nur ein Zug. Lange Strecken bekommen sie von selbst, mehr setzt du unter „Bauen“.</li><li><b>Takt:</b> Eine Spielminute dauert eine Sekunde. Wähle beim Zug einen Takt, dann hält er feste Zeiten ein.</li><li><b>Lagerhaus:</b> Züge laden dort ab, was unterwegs niemand kauft. Bei guten Preisen holst du es wieder ab.</li><li><b>Kamera:</b> ein Finger schiebt, zwei Finger zoomen, drehen und kippen.</li></ol><div class="reihe"><button data-t="titel">Zum Titelbild</button></div>`);
   }
   blattAktuell() {
-    if (this.blatt === 'betrieb') {
+    if (this.blatt === 'betrieb' && this.tafel) this.tafelZeichnen();
+    else if (this.blatt === 'betrieb') {
       const b = this.betrieb, M = this.markt, S = M.quellen(b);
       document.querySelectorAll('[data-lager]').forEach(e => { e.textContent = Math.floor(S.reduce((a, q) => a + (q.lager[e.dataset.lager] ?? 0), 0)); });
       document.querySelectorAll('[data-preis]').forEach(e => { const g = e.dataset.preis, q = S.find(q => BETRIEBE[q.art].nimmt.includes(g)); if (!q) return; const t = M.trend(q, g); e.textContent = `${M.preis(q, g).toFixed(1).replace('.', ',')} € ${t > 0 ? '▲' : t < 0 ? '▼' : '●'}`; e.className = t > 0 ? 'hoch' : t < 0 ? 'tief' : ''; });
       const l = $('b-lager'); if (l) l.textContent = Object.keys(b.stapel ?? {}).filter(g => M.imLager(b, g)).map(g => `${GUETER[g].name} ${M.imLager(b, g)}`).join(', ') || 'Leer. Züge laden hier alles ab, was unterwegs niemand kauft, und holen es später wieder ab.';
     }
-    if (this.blatt === 'liste') document.querySelectorAll('[data-zug]').forEach(e => { const z = this.zuege.find(q => q.id == e.dataset.zug); if (z) e.textContent = z.auto ? z.text || 'Fahrplan' : z.v ? `${Math.round(Math.abs(z.v) * 3)} km/h` : 'Steht'; });
+    if (this.blatt === 'liste') document.querySelectorAll('[data-zug]').forEach(e => { const z = this.zuege.find(q => q.id == e.dataset.zug); if (z) e.textContent = z.auto ? (z.text || 'Fahrplan') + (z.zeiten.verspaetung > 1 ? `, +${z.zeiten.verspaetung} min` : '') : z.v ? `${Math.round(Math.abs(z.v) * 3)} km/h` : 'Steht'; });
     if (this.blatt === 'zug') {
       const z = this.gewaehlt, h = z.halt();
-      $('b-unter').textContent = `${Math.round(Math.abs(z.v) * 3)} km/h. ${z.auto ? z.text : h && !z.v ? 'Lädt in ' + h.ort : 'Von Hand'}${this.frei ? '' : `. Verdient: ${euro(z.verdient)}`}`;
+      $('b-unter').textContent = `${Math.round(Math.abs(z.v) * 3)} km/h. ${z.auto ? z.text + (z.zeiten.verspaetung > 1 ? `, +${z.zeiten.verspaetung} min` : '') : h && !z.v ? 'Lädt in ' + h.ort : 'Von Hand'}${this.frei ? '' : `. Verdient: ${euro(z.verdient)}`}`;
       z.wagen.forEach((w, i) => { const e = document.querySelector(`[data-wagen="${i}"]`), t = `${w.menge}/${WAGEN[w.art].platz}`; if (e && e.dataset.k !== t + w.gut) { e.dataset.k = t + w.gut; e.innerHTML = `<i style="width:${100 * w.menge / WAGEN[w.art].platz}%;background:${GUETER[w.gut]?.farbe ?? 'transparent'}"></i><span>${t}</span>`; e.title = WAGEN[w.art].name; } });
       const k = $('z-weiche'); if (k) { const f = z.naechsteWeiche(); k.disabled = !f; k.lastChild.textContent = f ? 'Weiche ' + this.seite(f) : 'Keine Weiche'; }
       const r = $('regler'); if (r && document.activeElement !== r) r.value = z.regler * 100;
@@ -685,16 +743,18 @@ class Spiel {
     $('blatt').addEventListener('click', e => {
       const k = e.target.closest('[data-t]'); if (!k) return;
       const w = k.dataset.w, z = this.gewaehlt, q = this.kauf;
-      if (this.blatt === 'menue' && this.pause !== undefined && !['grafik', 'fps'].includes(k.dataset.t)) { this.zeit = this.pause; this.pause = undefined; }
+      if (this.blatt === 'menue' && this.pause !== undefined && !['grafik', 'fps', 'tag'].includes(k.dataset.t)) { this.zeit = this.pause; this.pause = undefined; }
       ton.klick();
       ({
         zu: () => this.schliessen(),
         grafik: () => { this.grafik(w); this.menueBlatt(); this.sichern(); },
+        tag: () => { this.immerTag = !this.immerTag; this.tageslauf.uhr = 9; this.menueBlatt(); this.sichern(); },
         fps: () => { this.zeigeFps = !this.zeigeFps; $('fps').hidden = !this.zeigeFps; this.menueBlatt(); this.sichern(); },
         titel: () => { this.sichern(); this.schliessen(); this.laeuft = false; document.body.classList.remove('laeuft'); $('weiter').hidden = false; },
         lok: () => { q.lok = w; this.betriebBlatt(); },
         mehr: () => { const n = this.laengste(this.betrieb); if (q.wagen.length >= n) return this.melden(`Mehr als ${n} Wagen passen nicht an den Bahnsteig`); q.wagen.push(w); this.betriebBlatt(); },
         minus: () => { const i = q.wagen.lastIndexOf(w); if (i >= 0) q.wagen.splice(i, 1); this.betriebBlatt(); },
+        reiter: () => { this.tafel = !!w; this.betriebBlatt(); },
         lagerhaus: () => { const b = this.betrieb; if (!this.zahlen(15000)) return; b.lagerhaus = true; b.stapel ??= {}; this.welt.neuZeigen(b); ton.bauen(); this.betriebBlatt(); this.sichern(); },
         kaufen: () => {
           while (q.wagen.length > this.laengste(this.betrieb)) q.wagen.pop();
@@ -704,9 +764,16 @@ class Spiel {
           const n = Zug.neu(this, q.lok, q.wagen, g); this.zuege.push(n); ton.pfiff(n.art); this.zeigeZug(n); this.sichern();
         },
         hand: () => { z.auto = false; z.weg = null; z.regler = 0; this.zugBlatt(); },
-        auto: () => { z.auto = true; z.weg = null; z.durch = z.zwischen = false; z.pause = 1; z.regler = 0; z.text = ''; this.zugBlatt(); },
-        plan: () => { if (z.plan.at(-1) !== +w && z.plan.length < 8) z.plan.push(+w); this.zugBlatt(); },
-        leeren: () => { z.plan = []; z.idx = 0; z.weg = null; this.zugBlatt(); },
+        auto: () => { z.auto = true; z.weg = null; z.durch = z.zwischen = false; z.pause = 1; z.regler = 0; z.text = ''; z.zeiten.neu(); this.zugBlatt(); },
+        plan: () => { if (z.plan.at(-1) !== +w && z.plan.length < 8) this.planAendern(z, q => { q.plan.push(+w); q.zeiten.aendern(q.plan.length - 1, {}); }); this.haltWahl = z.plan.length < 2; this.zugBlatt(); },
+        haltdazu: () => { this.haltWahl = !this.haltWahl; this.offenerHalt = null; this.zugBlatt(); },
+        halt_: () => { this.offenerHalt = this.offenerHalt === +w ? null : +w; this.haltWahl = false; this.zugBlatt(); },
+        regel: () => { this.planAendern(z, q => q.zeiten.aendern(this.offenerHalt, { r: w }), false); this.zugBlatt(); },
+        dauer: () => { this.planAendern(z, q => q.zeiten.aendern(this.offenerHalt, { h: klemme(q.zeiten.regel(this.offenerHalt).h + +w, 1, 90) })); this.zugBlatt(); },
+        abfahrt: () => { const i = this.offenerHalt; this.planAendern(z, q => { if (i === 0) { q.start = (q.start + +w + q.takt) % q.takt; } else q.zeiten.aendern(i, { w: klemme(q.zeiten.regel(i).w + +w, 0, 120) }); }); this.zugBlatt(); },
+        haltweg: () => { const i = this.offenerHalt; this.offenerHalt = null; this.planAendern(z, q => { q.plan.splice(i, 1); q.regeln.splice(i, 1); }); this.zugBlatt(); },
+        takt: () => { this.planAendern(z, q => { q.takt = +w; q.start = 0; }); this.zugBlatt(); },
+        verstaerken: () => this.taktzug(z),
         halt: () => { z.regler = 0; $('regler').value = 0; },
         richtung: () => { if (Math.abs(z.v) > 0.3) return this.melden('Erst anhalten'); z.dir = -z.dir; $('z-richtung').textContent = z.dir > 0 ? 'Vorwärts' : 'Rückwärts'; },
         weiche: () => { const f = z.naechsteWeiche(); if (f) { f.knoten.stellung[f.seite] = 1 - f.i; this.blattAktuell(); } },

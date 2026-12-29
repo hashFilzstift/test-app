@@ -20,7 +20,7 @@ export class Rauch {
       transparent: true, depthWrite: false, uniforms: { ...uni, bild: { value: t } },
       vertexShader: 'attribute vec4 ort, wert; varying vec2 vUv; varying vec3 vWelt; varying vec2 vW; void main() { vUv = position.xy * 0.5 + 0.5; vW = wert.yz; float c = cos(wert.x), s = sin(wert.x); vec2 q = mat2(c, s, -s, c) * position.xy * ort.w; vec4 m = viewMatrix * vec4(ort.xyz, 1.0); m.xy += q; vWelt = ort.xyz; gl_Position = projectionMatrix * m; }',
       fragmentShader: `uniform sampler2D bild; varying vec2 vUv; varying vec3 vWelt; varying vec2 vW; ${LUFT}
-void main() { vec4 t = texture2D(bild, vUv); float a = t.a * vW.x; if (a < 0.004) discard; vec3 c = mix(vec3(0.95, 0.94, 0.91), vec3(0.16, 0.155, 0.15), vW.y) * (0.45 + t.r * 0.62); gl_FragColor = vec4(dunstMischen(c, vWelt - cameraPosition), a);
+void main() { vec4 t = texture2D(bild, vUv); float a = t.a * vW.x; if (a < 0.004) discard; vec3 c = mix(vec3(0.95, 0.94, 0.91), vec3(0.16, 0.155, 0.15), vW.y) * (0.45 + t.r * 0.62) * mix(0.07, 1.0, tag) * mix(vec3(1.0), vec3(1.0, 0.72, 0.6), abend * 0.6); gl_FragColor = vec4(dunstMischen(c, vWelt - cameraPosition), a);
 #include <tonemapping_fragment>
 #include <colorspace_fragment>
 }`,

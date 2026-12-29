@@ -4,6 +4,8 @@ import { Form, zufall } from './form.js';
 import { stoff } from './stoffe.js';
 
 const RAHMEN = '#ece7da', GLASF = '#28323a';
+// Der Rotanteil einer Scheibe legt fest, ob und wann abends Licht brennt.
+let nummer = 0; const scheibe = () => new THREE.Color().setRGB((((nummer++ * 0.618) % 1) * 0.94 + 0.02) * 0.05, 0.032, 0.042);
 
 /** Haus um den Ursprung, Traufe längs x, Eingang auf der Seite +z. */
 export function haus(sx, sz, h, o) {
@@ -28,7 +30,7 @@ export function haus(sx, sz, h, o) {
   // Fenster und Türen
   const fenster = (x, y, z, b, q, seite) => {
     const p = (dx, dy, dz, wx, wy, wz, c) => seite ? f.box(z + Math.sign(z) * dz, y + dy, x + dx, wz, wy, wx, c) : f.box(x + dx, y + dy, z + Math.sign(z) * dz, wx, wy, wz, c);
-    f.mit('glas'); p(0, 0, 0.0, b, q, 0.05, GLASF);
+    f.mit('fenster'); p(0, 0, 0.0, b, q, 0.05, scheibe());
     if (!Form.fein) { f.mit('lack'); p(0, -0.08, -0.02, b + 0.16, q + 0.16, 0.05, RAHMEN); return; }
     f.mit('lack'); p(0, -0.05, 0.03, b + 0.16, 0.08, 0.1, RAHMEN); p(0, q - 0.03, 0.03, b + 0.16, 0.08, 0.1, RAHMEN); for (const s of [-1, 1]) p(s * (b / 2 + 0.04), 0, 0.03, 0.08, q, 0.1, RAHMEN); p(0, 0, 0.035, 0.05, q, 0.05, RAHMEN); p(0, q * 0.62, 0.035, b, 0.045, 0.05, RAHMEN);
     f.mit('fels'); p(0, -0.13, 0.08, b + 0.3, 0.08, 0.22, '#b5aea0');
@@ -106,6 +108,13 @@ export function lagerhausBauen(b) {
   return g;
 }
 
+/** Standorte der Laternen eines Orts in seinem eigenen Koordinatensystem. */
+export function laternenVon(b) {
+  const dv = b.eigen ? (b.gleiseZahl - 1) * 2.2 - 2.2 : 0, h = ((b.laenge ?? 44) - 4) / 2, y = 3.46, l = (h > 16 ? [-h + 2, 0.6, h - 3, ...(h > 26 ? [-h / 2 - 4, h / 2 + 3] : [])] : [0.6]).map(x => [x, y, -6.4 - dv]);
+  if (b.eigen && b.gleiseZahl > 2) for (const x of [-h + 3, h - 3]) l.push([x, y, 6.4 + dv]);
+  if (b.art === 'dorf') for (let i = 0; i < 6; i++) l.push([-38 + i * 15, 3.76, 17.7]);
+  return l;
+}
 export function betriebBauen(b, seed) {
   const f = new Form(), r = zufall(seed + b.id * 77);
   bahnsteig(f, 40, 0);

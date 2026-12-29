@@ -8,7 +8,7 @@ export const ART = {};
 const LISTE = [
   ['glatt', 2.2, 0, 0.5], ['lack', 1.6, 0, 0.35], ['stahl', 0.9, 0.85, 0.5], ['messing', 0.8, 1, 0.3], ['holz', 1.5, 0, 0.9], ['rinde', 1.4, 0, 1.4],
   ['dach', 2.6, 0, 1.3], ['putz', 2.4, 0, 0.7], ['mauer', 1.9, 0, 1.1], ['fels', 7, 0, 1.5], ['schotter', 1.9, 0, 1.5], ['glas', 2, 0, 0.05],
-  ['kohle', 0.95, 0.15, 1.6], ['erde', 3.4, 0, 1.2], ['gras', 3.2, 0, 1.0], ['sand', 3.6, 0, 0.7], ['guss', 1.1, 0.45, 0.8], ['licht', 1, 0, 0],
+  ['kohle', 0.95, 0.15, 1.6], ['erde', 3.4, 0, 1.2], ['gras', 3.2, 0, 1.0], ['sand', 3.6, 0, 0.7], ['guss', 1.1, 0.45, 0.8], ['licht', 1, 0, 0], ['fenster', 2, 0, 0.05],
 ];
 LISTE.forEach(([n], i) => { ART[n] = i; });
 
@@ -85,6 +85,7 @@ export function texturenErzeugen() {
   schicht(ART.sand, 3, k => g(0.44 + F.mittel[k] * 0.1 + F.korn[k] * 0.06, 0.93, F.mittel[k] * 0.6 + F.korn[k] * 0.3));
   schicht(ART.guss, 4, k => { const r = weich(0.55, 0.8, F.mittel[k]) * 0.3; return [0.46 + r * 0.25, 0.46 - r * 0.02, 0.46 - r * 0.2, 0.5 + F.korn[k] * 0.2 + r * 0.5, F.korn[k] * 0.6 + F.mittel[k] * 0.3]; });
   schicht(ART.licht, 0, () => g(0.5, 0.4, 0.5));
+  schicht(ART.fenster, 0, () => g(0.5, 0.04, 0.5));
   const stapel = d => {
     const t = new THREE.DataArrayTexture(d, S, S, n);
     Object.assign(t, { format: THREE.RGBAFormat, type: THREE.UnsignedByteType, wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: true, anisotropy: 4, needsUpdate: true });
@@ -95,17 +96,27 @@ export function texturenErzeugen() {
 
 // ---------- Gemeinsame Werte aller Shader ----------
 export const sonne = new THREE.Vector3(0.52, 0.62, 0.4).normalize();
+export const LAMPEN = 14;
+const feldVon = (n, f) => ({ value: Array.from({ length: n }, f) });
 export const uni = {
+  tag: { value: 1 }, nacht: { value: 0 }, abend: { value: 0 }, hell: { value: 1 }, fensterAn: { value: 0.7 }, licht: { value: sonne.clone() }, lichtFarbe: { value: new THREE.Color('#ffe9c8') }, lichtStark: { value: 1 },
+  lampen: { value: 0 }, lampeOrt: feldVon(LAMPEN, () => new THREE.Vector4()), lampeRichtung: feldVon(LAMPEN, () => new THREE.Vector4()),
   tFarbe: { value: null }, tNorm: { value: null }, zeit: { value: 0 }, sonne: { value: sonne }, dunst: { value: 0.00095 }, waldWeite: { value: 560 }, loch: { value: Array.from({ length: 6 }, () => new THREE.Vector3(1e7, 0, 1e7)) }, lochRichtung: { value: Array.from({ length: 6 }, () => new THREE.Vector2(1, 0)) },
   skala: { value: LISTE.map(l => 1 / l[1]) }, metall: { value: LISTE.map(l => l[2]) }, staerke: { value: LISTE.map(l => l[3]) },
 };
 export const LUFT = /* glsl */`
-uniform vec3 sonne; uniform float dunst;
+uniform vec3 sonne; uniform float dunst, tag, nacht, abend, hell;
 vec3 himmelFarbe(vec3 d) {
   float h = max(d.y, 0.0), s = max(dot(d, sonne), 0.0);
   vec3 c = mix(vec3(0.5, 0.68, 0.88), vec3(0.06, 0.18, 0.48), pow(h, 0.5));
   c = mix(c, vec3(0.8, 0.83, 0.84), exp(-h * 9.0) * 0.45);
-  return c + vec3(1.0, 0.72, 0.42) * (pow(s, 7.0) * 0.16 + pow(s, 90.0) * 0.4);
+  c += vec3(1.0, 0.72, 0.42) * (pow(s, 7.0) * 0.16 + pow(s, 90.0) * 0.4);
+  // Dämmerung: warmes Band am Horizont, am stärksten bei der Sonne
+  vec2 a = normalize(d.xz + 1e-5), b = normalize(sonne.xz + 1e-5); float zu = 0.5 + 0.5 * dot(a, b);
+  vec3 n = mix(vec3(0.016, 0.027, 0.052), vec3(0.004, 0.0075, 0.021), pow(h, 0.5));
+  c = mix(n, c, tag * mix(1.0, 0.72, abend));
+  c += (vec3(1.0, 0.36, 0.1) * exp(-h * 7.0) * (0.12 + 0.75 * zu * zu * zu) + vec3(0.55, 0.16, 0.24) * exp(-h * 2.6) * 0.16 * (0.4 + zu)) * abend * (0.35 + 0.65 * tag);
+  return c;
 }
 vec3 dunstMischen(vec3 c, vec3 weg) {
   float l = length(weg), f = 1.0 - exp(-pow(l * dunst, 1.7));
@@ -119,9 +130,23 @@ attribute vec3 livree;
 `;
 const KOPF_F = /* glsl */`
 precision highp sampler2DArray;
+uniform float fensterAn; uniform int lampen; uniform vec4 lampeOrt[${LAMPEN}], lampeRichtung[${LAMPEN}];
 uniform sampler2DArray tFarbe, tNorm; uniform float skala[${LISTE.length}], metall[${LISTE.length}], staerke[${LISTE.length}];
 varying float vArt; varying vec3 vOrt; varying vec3 vObjN; varying vec3 vWelt;
 ${LUFT}
+/** Licht der nächsten Laternen und Scheinwerfer; ort.w ist die Reichweite, richtung.w die Stärke. */
+vec3 lampenLicht(vec3 p, vec3 n) {
+  vec3 l = vec3(0.0);
+  for (int i = 0; i < ${LAMPEN}; i++) {
+    if (i >= lampen) break;
+    vec3 d = lampeOrt[i].xyz - p; float q = dot(d, d), R = lampeOrt[i].w; if (q > R * R) continue;
+    float w = sqrt(q), a = 1.0 - w / R; d /= max(w, 0.01); vec4 r = lampeRichtung[i];
+    float k = max(dot(n, d) * 0.75 + 0.25, 0.0) * a * a;
+    if (dot(r.xyz, r.xyz) > 0.1) k *= smoothstep(0.8, 0.97, dot(-d, r.xyz)) * (1.0 + 3.0 / (1.0 + w * 0.2)); else k *= 2.2 / (1.0 + q * 0.05);
+    l += vec3(1.0, 0.7, 0.4) * k * r.w;
+  }
+  return l * nacht;
+}
 vec3 beulen(vec3 n, vec2 b, vec2 dx, vec2 dy) {
   vec3 px = dFdx(-vViewPosition), py = dFdy(-vViewPosition), a = cross(py, n), c = cross(n, px);
   vec3 T = a * dx.x + c * dy.x, B = a * dx.y + c * dy.y;
@@ -142,7 +167,7 @@ function gemeinsam(m, kopf, mitte, define = {}) {
       .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\n#ifdef USE_INSTANCING\nvWelt = (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).xyz;\n#else\nvWelt = (modelMatrix * vec4(transformed, 1.0)).xyz;\n#endif');
     s.fragmentShader = s.fragmentShader.replace('#include <normal_pars_fragment>', '#include <normal_pars_fragment>\n' + KOPF_F + (kopf.f ?? ''))
       .replace('#include <normal_fragment_maps>', mitte)
-      .replace('#include <opaque_fragment>', 'outgoingLight = dunstMischen(outgoingLight, vWelt - cameraPosition);\n#include <opaque_fragment>');
+      .replace('#include <opaque_fragment>', 'if (lampen > 0) outgoingLight += diffuseColor.rgb * lampenLicht(vWelt, inverseTransformDirection(normal, viewMatrix));\noutgoingLight = dunstMischen(outgoingLight, vWelt - cameraPosition);\n#include <opaque_fragment>');
   };
   return m;
 }
@@ -155,7 +180,8 @@ const BAUTEIL = /* glsl */`
   diffuseColor.rgb *= f.rgb * 2.0 * mix(0.78, 1.0, n.b);
   roughnessFactor = f.a; metalnessFactor = metall[L];
   normal = beulen(normal, (n.xy * 2.0 - 1.0) * staerke[L], ux, uy);
-  if (L == ${ART.licht}) totalEmissiveRadiance += vColor.rgb * 1.4;
+  if (L == ${ART.licht}) totalEmissiveRadiance += vColor.rgb * mix(0.35, 3.2, nacht);
+  if (L == ${ART.fenster}) { float w = fract(vColor.r * 20.0 + 0.001); if (w < fensterAn) totalEmissiveRadiance += mix(vec3(1.0, 0.62, 0.27), vec3(1.0, 0.8, 0.5), fract(w * 7.0)) * nacht * (0.55 + 0.6 * fract(w * 13.0)); }
 }`;
 export const stoff = gemeinsam(new THREE.MeshStandardMaterial({ vertexColors: true }), {}, BAUTEIL);
 export const stoffFlotte = gemeinsam(new THREE.MeshStandardMaterial({ vertexColors: true }), {}, BAUTEIL, { LIVREE: 1 });

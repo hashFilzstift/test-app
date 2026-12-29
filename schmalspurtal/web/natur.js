@@ -127,7 +127,7 @@ function laubStoff(karte, gras) {
     // Blätter behalten auf beiden Seiten dieselbe, weiche Normale und lassen Gegenlicht durch.
     s.fragmentShader = s.fragmentShader.replace('#include <map_fragment>', '#include <map_fragment>\n{ vec2 g0 = vMapUv * vec2(1024.0, 512.0), gx = dFdx(g0), gy = dFdy(g0); diffuseColor.a *= 1.0 + max(0.0, 0.5 * log2(max(dot(gx, gx), dot(gy, gy)))) * 0.3; }')
       .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\nif (vArt > 0.5) normal = normalize(vNormal);')
-      .replace('outgoingLight = dunstMischen', 'if (vArt > 0.5) { vec3 blick = normalize(vWelt - cameraPosition); outgoingLight += diffuseColor.rgb * vec3(1.0, 0.95, 0.5) * pow(max(dot(blick, sonne), 0.0), 3.0) * 0.3; }\noutgoingLight = dunstMischen');
+      .replace('outgoingLight = dunstMischen', 'if (vArt > 0.5) { vec3 blick = normalize(vWelt - cameraPosition); outgoingLight += diffuseColor.rgb * vec3(1.0, 0.95, 0.5) * pow(max(dot(blick, sonne), 0.0), 3.0) * 0.3 * tag; }\noutgoingLight = dunstMischen');
   };
   m.customProgramCacheKey = () => gras ? 'gras' : 'laub';
   return m;

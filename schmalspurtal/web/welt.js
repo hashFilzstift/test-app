@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { Form, klemme, weich, misch } from './form.js';
 import { stoffGelaende, stoff, vertreten } from './stoffe.js';
-import { betriebBauen, bahnhofBauen, lagerhausBauen } from './bauten.js';
+import { betriebBauen, bahnhofBauen, lagerhausBauen, laternenVon } from './bauten.js';
 import { stationsschild } from './schilder.js';
 import { Natur } from './natur.js';
 import { Wasser } from './wasser.js';
@@ -216,6 +216,7 @@ export class Welt {
     if (b.lagerhaus) { const h = lagerhausBauen(b); h.applyMatrix4(L); alle.push(h); }
     this.gruppe.add(...alle); this.bilder.set(b, { ort: b, fein: m, grob: e, schild: o, alle });
   }
+  lampenVon(b) { return laternenVon(b).map(([u, y, v]) => ({ ...this.lokal(b, u, v), y: b.y + y })); }
   neuZeigen(b) { this.bildWeg(b); this.bildDazu(b); }
   lokal(b, u, v) { const c = Math.cos(b.w), s = Math.sin(b.w); return { x: b.x + c * u - s * v, z: b.z + s * u + c * v }; }
   zuLokal(b, x, z) { const dx = x - b.x, dz = z - b.z, c = Math.cos(b.w), s = Math.sin(b.w); return [dx * c + dz * s, -dx * s + dz * c]; }

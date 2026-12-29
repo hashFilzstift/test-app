@@ -5,6 +5,7 @@ import { stoffFlotte, vertreten } from './stoffe.js';
 import { WAGEN, FARBEN } from './zug.js';
 
 const SCHWARZ = '#1b1e21', ROT = '#a3231b', MESSING = '#d9b45c', EISEN = '#3a3d40', BLANK = '#b9bcbe', W = '#ffffff', CREME = '#eee6cf', HOLZ = '#7d5a3a';
+const ZUGLICHT = new THREE.Color().setRGB(0.0025, 0.07, 0.085); // brennt nachts immer
 const kreis = (x, y, r, n = 18) => Array.from({ length: n }, (_, i) => [x + Math.cos(i / n * 6.2832) * r, y + Math.sin(i / n * 6.2832) * r]);
 const eck = (x0, y0, x1, y1) => [[x0, y0], [x1, y0], [x1, y1], [x0, y1]];
 /** Hohes Stirnfenster neben dem Kessel, oben gerundet. */
@@ -137,10 +138,10 @@ function personenwagen() {
   for (const s of [-1, 1]) {
     f.mit('holz', true).platte(eck(-L, 0.9, L, 2.72), F.map(x => eck(x - 0.25, 1.82, x + 0.25, 2.5)), 0.06, 0, 0, s * 0.9, W);
     f.mit('lack').box(0, 1.72, s * 0.935, 4.3, 0.05, 0.03, CREME).box(0, 2.56, s * 0.935, 4.3, 0.05, 0.03, CREME).box(0, 0.92, s * 0.935, 4.3, 0.06, 0.03, CREME).box(0, 1.24, s * 0.934, 1.7, 0.2, 0.012, CREME);
-    for (const x of F) { f.mit('messing').box(x, 1.8, s * 0.94, 0.54, 0.03, 0.03, '#b98d4a').mit('lack'); for (const q of [-1, 1]) f.box(x + q * 0.26, 1.82, s * 0.935, 0.035, 0.68, 0.03, CREME); f.box(x, 2.49, s * 0.935, 0.55, 0.035, 0.03, CREME).mit('glas').box(x, 1.82, s * 0.885, 0.5, 0.68, 0.012, '#3d4a50'); }
+    for (const x of F) { f.mit('messing').box(x, 1.8, s * 0.94, 0.54, 0.03, 0.03, '#b98d4a').mit('lack'); for (const q of [-1, 1]) f.box(x + q * 0.26, 1.82, s * 0.935, 0.035, 0.68, 0.03, CREME); f.box(x, 2.49, s * 0.935, 0.55, 0.035, 0.03, CREME).mit('fenster').box(x, 1.82, s * 0.885, 0.5, 0.68, 0.012, ZUGLICHT); }
   }
   f.mit('holz', true); for (const x of [-L, L]) wand(f, [[-0.92, 0.9], [0.92, 0.9], [0.92, 2.72], [0.5, 2.86], [0, 2.9], [-0.5, 2.86], [-0.92, 2.72]], [eck(-0.24, 1.75, 0.24, 2.5)], 0.06, x, W);
-  f.mit('lack'); for (const x of [-L, L]) { const s = Math.sign(x); f.box(x + s * 0.035, 0.93, -0.33, 0.02, 1.68, 0.05, CREME).box(x + s * 0.035, 0.93, 0.33, 0.02, 1.68, 0.05, CREME).mit('glas').box(x, 1.75, 0, 0.02, 0.75, 0.48, '#3d4a50').mit('messing').koerper(new THREE.SphereGeometry(0.03, 8, 6), x + s * 0.06, 1.6, 0.25, MESSING).mit('lack'); }
+  f.mit('lack'); for (const x of [-L, L]) { const s = Math.sign(x); f.box(x + s * 0.035, 0.93, -0.33, 0.02, 1.68, 0.05, CREME).box(x + s * 0.035, 0.93, 0.33, 0.02, 1.68, 0.05, CREME).mit('fenster').box(x, 1.75, 0, 0.02, 0.75, 0.48, ZUGLICHT).mit('messing').koerper(new THREE.SphereGeometry(0.03, 8, 6), x + s * 0.06, 1.6, 0.25, MESSING).mit('lack'); }
   // Bänke, von außen durch die Fenster zu sehen
   f.mit('holz'); for (let i = 0; i < 5; i++) for (const s of [-1, 1]) f.box(-1.6 + i * 0.8, 1.28, s * 0.5, 0.36, 0.05, 0.66, '#a67a4a').box(-1.44 + i * 0.8, 1.3, s * 0.5, 0.05, 0.62, 0.66, '#a67a4a');
   // Bühnen

@@ -14,7 +14,7 @@ export class Wasser {
       vertexShader: 'uniform mat4 textureMatrix; varying vec4 vUv4; varying vec3 vWelt; void main() { vUv4 = textureMatrix * vec4(position, 1.0); vec4 w = modelMatrix * vec4(position, 1.0); vWelt = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }',
       fragmentShader: /* glsl */`
 precision highp sampler2DArray;
-uniform sampler2D tDiffuse, tTiefe; uniform sampler2DArray tNorm; uniform float zeit, spiegel; uniform vec2 mitte; varying vec4 vUv4; varying vec3 vWelt;
+uniform sampler2D tDiffuse, tTiefe; uniform sampler2DArray tNorm; uniform float zeit, spiegel; uniform vec2 mitte; uniform vec3 licht, lichtFarbe; uniform float lichtStark; varying vec4 vUv4; varying vec3 vWelt;
 ${LUFT}
 float tiefe(vec2 p) { // bilinear, Fließkommatexturen lassen sich auf dem iPhone nicht filtern
   vec2 g = (p - mitte) / 2.5 + ${(N - 1) / 2}.0; if (g.x < 0.0 || g.y < 0.0 || g.x > ${N - 1}.0 || g.y > ${N - 1}.0) return -2.5; // außerhalb des Fensters: tief, Land verdeckt es ohnehin
@@ -32,11 +32,11 @@ void main() {
   vec3 r = reflect(-v, n); r.y = abs(r.y);
   vec3 bild = himmelFarbe(r);
   if (spiegel > 0.5) { vec4 u = vUv4; u.xy += n.xz * u.w * 0.11; bild = mix(bild, texture2DProj(tDiffuse, u).rgb, 0.95); }
-  vec3 grund = mix(vec3(0.075, 0.135, 0.105), vec3(0.012, 0.05, 0.058), smoothstep(0.0, 2.6, t)) * 1.25;
+  float lh = tag * 0.94 + 0.06; vec3 grund = lh * mix(vec3(0.075, 0.135, 0.105), vec3(0.012, 0.05, 0.058), smoothstep(0.0, 2.6, t)) * 1.25;
   vec3 c = mix(grund, bild, clamp(f * 1.12 + 0.1, 0.0, 1.0));
-  c += vec3(1.0, 0.86, 0.62) * pow(max(dot(normalize(v + sonne), n), 0.0), 520.0) * 9.0;
+  c += lichtFarbe * lichtStark * pow(max(dot(normalize(v + licht), n), 0.0), 520.0) * 9.0;
   float s = texture(tNorm, vec3(p * 0.33 + w * 0.05, ${ART.schotter}.0)).b, saum = smoothstep(0.34, 0.02, t + sin(zeit * 0.9 + p.x * 0.5 + p.y * 0.35) * 0.05) * smoothstep(0.2, 0.62, s + 0.18);
-  c = mix(c, vec3(0.82, 0.86, 0.84), saum * 0.62);
+  c = mix(c, vec3(0.82, 0.86, 0.84) * lh, saum * 0.62);
   float a = mix(smoothstep(-0.1, 0.9, t) * 0.55 + 0.36, 1.0, max(f, smoothstep(0.6, 2.2, t)));
   gl_FragColor = vec4(dunstMischen(c, weg), max(a, saum * 0.8));
   #include <tonemapping_fragment>
