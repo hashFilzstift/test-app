@@ -4,7 +4,7 @@ import { klemme, misch } from './form.js';
 import { Oberbau } from './oberbau.js';
 import { verbinden, hinfahren, umkehren } from './kurven.js';
 
-export const RADIUS = 17, STEIGUNG = 0.06, PREIS = 42, PREIS_BRUECKE = 135;
+export const RADIUS = 17, STEIGUNG = 0.06, PREIS = 42, PREIS_BRUECKE = 135, PREIS_TUNNEL = 230;
 const richtung = (n, seite) => { const s = seite ? -1 : 1; return { x: Math.cos(n.w) * s, z: Math.sin(n.w) * s }; };
 
 export class Netz {
@@ -17,6 +17,7 @@ export class Netz {
     szene.add(this.gruppe);
     this.oberbau = new Oberbau(this.gruppe, welt);
     this.stand = 0; // zählt Änderungen am Gleisnetz
+    welt.netz = this;
   }
   ort(e, s) { return ort(e, s); }
 
@@ -36,8 +37,9 @@ export class Netz {
     const a = this.knoten.get(e.a.n), b = this.knoten.get(e.b.n);
     Object.assign(e, abtasten(a, e.p1, e.p2, b));
     this.kanten.set(e.id, e);
-    if (e.br) e.br.forEach(([v, n]) => { for (let i = v; i <= Math.min(n, e.punkte.length - 1); i++) e.punkte[i].bruecke = true; });
-    else this.brueckenPruefen(e.punkte);
+    const setze = (l, was) => l.forEach(([v, n]) => { for (let i = v; i <= Math.min(n, e.punkte.length - 1); i++) e.punkte[i][was] = true; });
+    if (e.br) setze(e.br, 'bruecke'); else this.brueckenPruefen(e.punkte);
+    if (e.tu) setze(e.tu, 'tunnel');
     e.box = rahmen(e.punkte);
   }
   brueckenPruefen(punkte) {
@@ -46,22 +48,39 @@ export class Netz {
       p.bruecke = g < p.y - 4.2 || g < 0.5;
     }
   }
-  bruecken(e) {
+  /** Wo der Berg hoch genug über dem Gleis steht, wird gegraben statt eingeschnitten. */
+  tunnelPruefen(P) {
+    const t = P.map(p => !p.bruecke && this.welt.hoehe(p.x, p.z, true) - p.y > 7.2);
+    const laeufe = wert => { const l = []; for (let i = 0; i < t.length; i++) if (t[i] === wert) { let j = i; while (j + 1 < t.length && t[j + 1] === wert) j++; l.push([i, j]); i = j; } return l; };
+    for (const [a, b] of laeufe(false)) if (a > 0 && b < t.length - 1 && b - a < 7 && !P.slice(a, b + 1).some(p => p.bruecke || this.welt.hoehe(p.x, p.z, true) - p.y < 5.6)) t.fill(true, a, b + 1);
+    for (const [a, b] of laeufe(true)) if (b - a < 10) t.fill(false, a, b + 1);
+    P.forEach((p, i) => { p.tunnel = t[i]; });
+  }
+  /** Abschnitte mit einem Merkmal als [von, bis]. */
+  laeufe(P, was) {
     const l = [];
-    e.punkte.forEach((p, i) => { if (p.bruecke) { if (l.length && l.at(-1)[1] === i - 1) l.at(-1)[1] = i; else l.push([i, i]); } });
+    P.forEach((p, i) => { if (p[was]) { if (l.length && l.at(-1)[1] === i - 1) l.at(-1)[1] = i; else l.push([i, i]); } });
     return l;
   }
+  bruecken(e) { return this.laeufe(e.punkte, 'bruecke'); }
+  /** Bahnhofsgleise mit Weichenstraßen, 1 bis 4 Gleise. */
   bahnhof(b) {
-    const y = b.y + 0.38, P = (u, v) => { const p = this.welt.lokal(b, u, v); return this.knotenNeu(p.x, y, p.z, b.w, { fest: true }); };
-    const W = P(-38, 0), E = P(38, 0);
+    const y = b.y + 0.38, P = (u, v) => { const p = this.welt.lokal(b, u, v); return this.knotenNeu(p.x, y, p.z, b.w, { fest: true }); }, n = b.gleiseZahl ?? 2, h = (b.laenge ?? 44) / 2, fest = { fest: true, br: [] };
     b.gleise = [];
-    for (const v of [-2.2, 2.2]) {
-      const l = P(-22, v), r = P(22, v);
-      this.kurve(W, 0, l, 1, { fest: true, br: [] });
-      b.gleise.push(this.kurve(l, 0, r, 1, { fest: true, br: [], halt: b.id }).id);
-      this.kurve(r, 0, E, 1, { fest: true, br: [] });
+    const gleis = (l, r) => b.gleise.push(this.kurve(l, 0, r, 1, { ...fest, halt: b.id }).id);
+    if (n === 1) { const l = P(-h, 0), r = P(h, 0); gleis(l, r); b.enden = [l.id, r.id]; } else {
+      const vor = n === 2 ? 16 : 36, W = P(-h - vor, 0), E = P(h + vor, 0);
+      const paar = (A, B, v) => { for (const d of [-2.2, 2.2]) { const l = P(-h, v + d), r = P(h, v + d); this.kurve(A, 0, l, 1, fest); gleis(l, r); this.kurve(r, 0, B, 1, fest); } };
+      const ast = v => { const A = P(-h - 16, v), B = P(h + 16, v); this.kurve(W, 0, A, 1, fest); this.kurve(B, 0, E, 1, fest); paar(A, B, v); };
+      if (n === 2) paar(W, E, 0); else if (n === 4) { ast(-4.4); ast(4.4); } else { const l = P(-h, -4.4), r = P(h, -4.4); this.kurve(W, 0, l, 1, fest); gleis(l, r); this.kurve(r, 0, E, 1, fest); ast(2.2); }
+      b.enden = [W.id, E.id];
     }
-    b.enden = [W.id, E.id];
+  }
+  /** Entfernt einen eigenen Bahnhof; angeschlossene Strecken bleiben mit offenem Ende stehen. */
+  bahnhofWeg(b) {
+    const k = new Set(b.gleise), rand = [...b.gleise];
+    while (rand.length) { const e = this.kanten.get(rand.pop()); for (const o of [e.a, e.b]) for (const id of this.knoten.get(o.n).seiten.flat()) if (!k.has(id) && this.kanten.get(id).fest) { k.add(id); rand.push(id); } }
+    return k;
   }
   kurve(a, sa, b, sb, extra) {
     const g = griffe(a, richtung(a, sa), b, richtung(b, sb));
@@ -81,13 +100,15 @@ export class Netz {
     for (const e of this.kanten.values()) {
       if (e.box.x0 - r > x || e.box.x1 + r < x || e.box.z0 - r > z || e.box.z1 + r < z) continue;
       e.punkte.forEach((p, i) => {
-        if (i < 3 || i > e.punkte.length - 4) return; // sonst entstehen winzige Reststücke
+        if (i < 3 || i > e.punkte.length - 4 || p.tunnel) return; // sonst entstehen winzige Reststücke
         const q = Math.hypot(p.x - x, p.z - z);
         if (q < d) { d = q; best = { art: 'kante', id: e.id, i, s: p.s, x: p.x, y: p.y, z: p.z, fest: e.fest }; }
       });
     }
     return best;
   }
+
+  naechsterTunnel(x, z, r) { for (const e of this.kanten.values()) if (e.tu?.length && e.box.x0 - r < x && e.box.x1 + r > x && e.box.z0 - r < z && e.box.z1 + r > z && e.punkte.some(p => p.tunnel && Math.hypot(p.x - x, p.z - z) < r)) return true; return false; }
 
   // ---------- Planen ----------
   ansaetze(o) {
@@ -156,15 +177,16 @@ export class Netz {
     if (nach.art === 'frei') y1 = klemme(y1, y0 - max, y0 + max);
     else if (von.art === 'frei') y0 = klemme(y0, y1 - max, y1 + max);
     for (const p of P) p.y = misch(y0, y1, p.s / s0);
-    this.brueckenPruefen(P);
+    this.brueckenPruefen(P); this.tunnelPruefen(P);
     const ds = s0 / (P.length - 1);
     plan.kosten = 0;
     for (const p of P) {
-      const tief = Math.max(0, this.welt.hoehe(p.x, p.z) - p.y), auf = p.bruecke ? 0 : Math.max(0, p.y - this.welt.hoehe(p.x, p.z));
-      plan.kosten += ds * (p.bruecke ? PREIS_BRUECKE : PREIS + tief * 9 + auf * 6);
+      const tief = p.tunnel ? 0 : Math.max(0, this.welt.hoehe(p.x, p.z) - p.y), auf = p.bruecke ? 0 : Math.max(0, p.y - this.welt.hoehe(p.x, p.z));
+      plan.kosten += ds * (p.tunnel ? PREIS_TUNNEL : p.bruecke ? PREIS_BRUECKE : PREIS + tief * 9 + auf * 6);
     }
     plan.kosten = Math.round(plan.kosten / 10) * 10;
     plan.steigung = (y1 - y0) / s0; plan.y0 = y0; plan.y1 = y1;
+    plan.tunnelLang = P.filter(p => p.tunnel).length * ds;
     plan.brueckeLang = P.filter(p => p.bruecke).length * ds;
     plan.grund = Math.abs(plan.steigung) > STEIGUNG + 0.004 ? 'Zu steil' : this.hindernis(P, von, nach);
     plan.ok = !plan.grund;
@@ -199,8 +221,7 @@ export class Netz {
     if (i >= L || j < 0 || (i > j + 1 && L > 12)) return 'Zu dicht am anderen Gleis';
     for (let k = 0; k < L; k++) {
       const p = punkte[k];
-      if (Math.max(Math.abs(p.x), Math.abs(p.z)) > 284) return 'Hier endet das Tal';
-      if (this.welt.bebaut(p.x, p.z)) return 'Da steht ein Gebäude';
+      if (!p.tunnel && this.welt.bebaut(p.x, p.z)) return 'Da steht ein Gebäude';
       if (k >= i && k <= j && nahe(p).length) return 'Zu dicht am anderen Gleis';
       for (let q = k + 12; q < L; q += 2) if (Math.hypot(punkte[q].x - p.x, punkte[q].z - p.z) < 3.1) return 'Zu wenig Platz für die Kurve';
     }
@@ -218,11 +239,13 @@ export class Netz {
     const [a, sa] = ende(plan.von, plan.a, plan.y0);
     const [b, sb] = ende(plan.nach, plan.b, plan.y1);
     // Zwischen den Stücken entstehen Knoten in Fahrtrichtung.
-    const neu = [], S = plan.stuecke; let n = a, sn = sa, s = 0;
+    const neu = [], S = plan.stuecke; let n = a, sn = sa, s = 0, von = 0;
     for (const [i, t] of S.entries()) {
       s += t.laenge;
       const letzt = i === S.length - 1, m = letzt ? b : this.knotenNeu(t.b.x, misch(plan.y0, plan.y1, s / plan.laenge), t.b.z, t.b.w);
-      neu.push(this.kanteNeu(n, sn, m, letzt ? sb : 1, t.p1, t.p2)); n = m; sn = 0;
+      // Brücken und Tunnel stehen im Plan schon fest, die Stücke haben dieselben Messpunkte.
+      const zahl = Math.max(4, Math.round(t.laenge)), Q = plan.punkte.slice(von, von + zahl + 1); von += zahl;
+      neu.push(this.kanteNeu(n, sn, m, letzt ? sb : 1, t.p1, t.p2, { br: this.laeufe(Q, 'bruecke'), tu: this.laeufe(Q, 'tunnel') })); n = m; sn = 0;
     }
     const box = neu.reduce((k, e) => ({ x0: Math.min(k.x0, e.box.x0), x1: Math.max(k.x1, e.box.x1), z0: Math.min(k.z0, e.box.z0), z1: Math.max(k.z1, e.box.z1) }), neu[0].box);
     this.welt.anpassen(this.kanten.values(), box);
@@ -235,8 +258,8 @@ export class Netz {
     const p01 = L(a, e.p1, t), p12 = L(e.p1, e.p2, t), p23 = L(e.p2, b, t), p012 = L(p01, p12, t), p123 = L(p12, p23, t);
     const n = this.knotenNeu(m.x, m.y, m.z, Math.atan2(m.tz, m.tx));
     const teil = (x, y, von, bis) => {
-      const br = this.bruecken(e).filter(([v, h]) => h >= von && v <= bis).map(([v, h]) => [Math.max(v, von) - von, Math.min(h, bis) - von]);
-      const k = { id: this.nr++, ...x, ...y, br };
+      const kurz = l => l.filter(([v, h]) => h >= von && v <= bis).map(([v, h]) => [Math.max(v, von) - von, Math.min(h, bis) - von]);
+      const k = { id: this.nr++, ...x, ...y, br: kurz(this.bruecken(e)), tu: kurz(this.laeufe(e.punkte, 'tunnel')) };
       this.kanteFertig(k);
       return k;
     };
@@ -322,7 +345,7 @@ export class Netz {
     return {
       nr: this.nr,
       kn: [...this.knoten.values()].map(n => [n.id, r(n.x), r(n.y), r(n.z), n.w, n.seiten, n.stellung, n.fest ? 1 : 0]),
-      ka: [...this.kanten.values()].map(e => [e.id, e.a.n, e.a.s, e.b.n, e.b.s, r(e.p1.x), r(e.p1.z), r(e.p2.x), r(e.p2.z), this.bruecken(e), e.fest ? 1 : 0, e.halt ?? -1]),
+      ka: [...this.kanten.values()].map(e => [e.id, e.a.n, e.a.s, e.b.n, e.b.s, r(e.p1.x), r(e.p1.z), r(e.p2.x), r(e.p2.z), this.bruecken(e), e.fest ? 1 : 0, e.halt ?? -1, this.laeufe(e.punkte, 'tunnel')]),
     };
   }
   laden(d) {
@@ -330,9 +353,9 @@ export class Netz {
     this.knoten.clear();
     this.nr = d.nr;
     for (const [id, x, y, z, w, seiten, stellung, fest] of d.kn) this.knoten.set(id, { id, x, y, z, w, seiten, stellung, fest: !!fest });
-    for (const [id, an, as, bn, bs, x1, z1, x2, z2, br, fest, halt] of d.ka)
-      this.kanteFertig({ id, a: { n: an, s: as }, b: { n: bn, s: bs }, p1: { x: x1, z: z1 }, p2: { x: x2, z: z2 }, br, fest: !!fest, ...(halt >= 0 ? { halt } : {}) });
-    this.welt.anpassen(this.kanten.values(), { x0: -300, x1: 300, z0: -300, z1: 300 });
+    for (const [id, an, as, bn, bs, x1, z1, x2, z2, br, fest, halt, tu] of d.ka)
+      this.kanteFertig({ id, a: { n: an, s: as }, b: { n: bn, s: bs }, p1: { x: x1, z: z1 }, p2: { x: x2, z: z2 }, br, tu, fest: !!fest, ...(halt >= 0 ? { halt } : {}) });
+    this.welt.anpassen(null, { x0: -1e9, x1: 1e9, z0: -1e9, z1: 1e9 });
     for (const e of this.kanten.values()) this.zeichnen(e);
   }
 }

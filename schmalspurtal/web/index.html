@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Schmalspurtal</title>
-<meta name="claude:search" content="3D-Eisenbahnspiel fürs Handy: In einem Tal mit Bergen und Fluss verlegt man Schmalspurgleise mit Weichen und Brücken, kauft Dampf- und Dieselloks, fährt selbst oder nach Fahrplan und transportiert Holz, Bretter, Stein, Kohle und Fahrgäste. Ein Eisenbahn-Aufbauspiel mit Dampf, Wald und Wasser, auch railway tycoon oder train builder genannt.">
+<meta name="claude:search" content="3D-Eisenbahnspiel fürs Handy: In einer endlosen Welt mit Bergen, Seen und Dörfern verlegt man Schmalspurgleise mit Weichen und Brücken, kauft Dampf- und Dieselloks, fährt selbst oder nach Fahrplan und transportiert Holz, Bretter, Stein, Kohle und Fahrgäste. Ein Eisenbahn-Aufbauspiel mit Dampf, Wald und Wasser, auch railway tycoon oder train builder genannt.">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
 <style>
 :root{color-scheme:light;--blau:#0f3d7a;--tief:#0a2a57;--weiss:#fbfaf6;--rot:#d5261c;--tinte:#14243c;--zart:#e3e9f1;--o:env(safe-area-inset-top,0px);--u:env(safe-area-inset-bottom,0px);--l:env(safe-area-inset-left,0px);--r:env(safe-area-inset-right,0px)}
@@ -45,6 +45,14 @@ h2,h3,p,ul,ol{margin:0;padding:0}
 #leiste button{min-height:48px;border-radius:7px;background:var(--zart);color:var(--blau);font-weight:700;padding:0 15px;display:flex;align-items:center;justify-content:center;gap:7px}
 #l-hoehe{display:flex;gap:6px}#l-hoehe button{padding:0 12px}
 #leiste #l-ja{background:var(--blau);color:#fff;flex:1}
+#leiste>#l-arten{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px;margin-bottom:9px}#leiste>#l-arten>*{margin:0}#leiste #l-arten button{min-height:44px;padding:0 4px;font-size:15px}
+#leiste [aria-pressed=true]{background:var(--blau);color:#fff}
+#l-wahl{display:grid;gap:7px;margin-top:9px}#l-wahl:empty{display:none}#l-wahl div{display:flex;gap:6px}#leiste #l-wahl button{flex:1;min-height:44px;padding:0 6px;font-size:15px}
+#karte{position:absolute;inset:0;z-index:4}#k-bild{width:100%;height:100%;display:block;touch-action:none}#k-zu{position:absolute;top:calc(var(--o) + 12px);right:calc(var(--r) + 12px);background:var(--weiss);box-shadow:0 2px 8px #0a2a5740}
+.karte #modi{display:none}.karte #meldungen{z-index:5}
+.schild.fern{min-height:0;padding:3px 8px 4px}.schild.fern b{font-size:12px}.schild.fern i{display:none}
+.feld{display:flex;align-items:center;gap:10px;flex:1;font-size:15px;color:#465870}.feld input{flex:1;font:inherit;font-weight:700;color:var(--tinte);min-height:46px;border:2px solid var(--zart);border-radius:7px;padding:0 12px;background:#fff;-webkit-user-select:text;user-select:text}
+.gut b.hoch{color:#1c6b36}.gut b.tief{color:#a8261e}
 /* Marken im Bild */
 #schilder,#weichen{position:absolute;inset:0;pointer-events:none;overflow:hidden}
 #schilder>*,#weichen>*{position:absolute;left:0;top:0;pointer-events:auto}
@@ -92,6 +100,7 @@ input[type=range]::-moz-range-track{height:12px;border-radius:6px;background:#9d
 .hilfe{padding-left:20px;display:grid;gap:7px;font-size:15px}
 @media(min-aspect-ratio:1/1){#blatt{left:calc(var(--l) + 12px);right:auto;margin:0;width:380px;bottom:calc(var(--u) + 74px);border-radius:12px;max-height:calc(100% - var(--u) - var(--o) - 140px)}.blatt #auftrag{display:none}#modi button{min-height:46px;grid-auto-flow:column;justify-content:center;align-items:center;gap:8px}#titel{padding-top:calc(var(--o) + 6vh)}#titel nav{grid-template-columns:1fr 1fr;width:min(560px,100%)}#titel h1{font-size:clamp(30px,8vh,60px)}#meldungen{top:calc(var(--o) + 70px)}}
 .blatt #auftrag{display:none}
+@media(min-aspect-ratio:1/1){#leiste{margin:0;max-width:390px;padding:10px;bottom:calc(var(--u) + 70px)}.baut #auftrag{display:none}#leiste>p{font-size:17px}#leiste>div>*{margin-top:8px}#l-wahl{margin-top:7px;gap:6px}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}.plus b{animation-duration:.01s;animation-fill-mode:none}}
 </style>
 <!--KOPF-->
@@ -102,6 +111,7 @@ input[type=range]::-moz-range-track{height:12px;border-radius:6px;background:#9d
 <symbol id="i-gleis" viewBox="0 0 24 24"><path d="M8 3 5 21M16 3l3 18M7.4 7h9.2M6.6 12h10.8M5.8 17h12.4"/></symbol>
 <symbol id="i-abriss" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5"/></symbol>
 <symbol id="i-zug" viewBox="0 0 24 24"><path d="M3 5h8v11H3zM11 9h9v7h-9M17 9V5M15.500 5h3M6 8.500h2.500v3H6zM20 16l2 3"/><circle cx="7" cy="18.500" r="2"/><circle cx="12.500" cy="18.500" r="2"/><circle cx="17.500" cy="18.500" r="2"/></symbol>
+<symbol id="i-karte" viewBox="0 0 24 24"><path d="m3 6 6-2 6 2 6-2v14l-6 2-6-2-6 2ZM9 4v14M15 6v14"/></symbol>
 <symbol id="i-pfeil" viewBox="0 0 24 24"><path d="M4 12h15M12 5l7 7-7 7"/></symbol>
 <symbol id="i-ziehen" viewBox="0 0 24 24"><path d="M12 3v18M3 12h18M9 6l3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3"/></symbol>
 <symbol id="i-zu" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
@@ -127,9 +137,10 @@ input[type=range]::-moz-range-track{height:12px;border-radius:6px;background:#9d
 <div id="auftrag"><div><span id="a-text"></span><b id="a-stand"></b></div><u><i id="a-balken"></i></u></div>
 <div id="fps" hidden></div>
 <div id="meldungen" role="status"></div>
-<div id="leiste" hidden><p id="l-text"></p><p id="l-unter"></p><div><button id="l-nein" aria-label="Zurück"><svg><use href="#i-zu"/></svg></button><span id="l-hoehe"><button id="tief" aria-label="Ziel tiefer"><svg><use href="#i-tief"/></svg></button><button id="hoch" aria-label="Ziel höher"><svg><use href="#i-hoch"/></svg></button></span><button id="l-ja"><svg><use href="#i-ja"/></svg><span>Bauen</span></button></div></div>
+<div id="leiste" hidden><nav id="l-arten"><button data-art="gleis">Gleis</button><button data-art="bahnhof">Bahnhof</button><button data-art="gelaende">Gelände</button><button data-art="abriss">Abriss</button></nav><p id="l-text"></p><p id="l-unter"></p><section id="l-wahl" hidden></section><div><button id="l-nein" aria-label="Zurück"><svg><use href="#i-zu"/></svg></button><span id="l-hoehe"><button id="tief" aria-label="Ziel tiefer"><svg><use href="#i-tief"/></svg></button><button id="hoch" aria-label="Ziel höher"><svg><use href="#i-hoch"/></svg></button></span><button id="l-ja"><svg><use href="#i-ja"/></svg><span>Bauen</span></button></div></div>
 <div id="blatt" hidden></div>
-<div id="modi"><button data-m="schau" aria-pressed="true"><svg><use href="#i-hand"/></svg>Ansehen</button><button data-m="gleis" aria-pressed="false"><svg><use href="#i-gleis"/></svg>Gleis</button><button data-m="abriss" aria-pressed="false"><svg><use href="#i-abriss"/></svg>Abriss</button><button data-m="liste"><svg><use href="#i-zug"/></svg>Züge</button></div>
+<div id="modi"><button data-m="schau" aria-pressed="true"><svg><use href="#i-hand"/></svg>Ansehen</button><button data-m="gleis" aria-pressed="false"><svg><use href="#i-gleis"/></svg>Bauen</button><button data-m="liste"><svg><use href="#i-zug"/></svg>Züge</button><button data-m="karte"><svg><use href="#i-karte"/></svg>Karte</button></div>
+<div id="karte" hidden><canvas id="k-bild"></canvas><button id="k-zu" class="rund" aria-label="Karte schließen"><svg><use href="#i-zu"/></svg></button></div>
 <div id="titel"><h1>Schmalspurtal</h1><p role="status">Das Tal wird gebaut …</p><nav><div id="hinweis" role="status" hidden>Dein Spielstand passt nicht zu dieser Version. Er wird nicht gelöscht, du kannst aber nur ein neues Spiel beginnen.</div><button id="weiter" hidden>Weiterspielen</button><button id="neu">Neues Spiel</button><button id="neu-frei">Freies Bauen ohne Geld</button><button id="tal">Anderes Tal zeigen</button></nav></div>
 <!--SKRIPT-->
 </body>

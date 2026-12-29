@@ -15,3 +15,7 @@ IPA: `releases/latest/download/Schmalspurtal.ipa`
 Alle Texturen, Blattbilder, Modelle und Geräusche entstehen beim Start im Gerät aus eigenem Code
 (`stoffe.js`, `natur.js`, `modelle.js`, `bauten.js`, `ton.js`). Es sind keine fremden Bilder oder
 Modelle enthalten, und das Spiel lädt nichts aus dem Netz.
+
+Die Welt ist endlos und folgt allein aus dem Seed (`erde.js`). `welt.js` lädt sie in Kacheln um die
+Kamera, `markt.js` regelt Preise und Lager, `karte.js` zeichnet die Übersichtskarte.
+Spielstände der Versionen 1 und 2 werden übernommen.

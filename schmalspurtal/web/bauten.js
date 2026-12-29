@@ -1,6 +1,7 @@
 // Häuser, Bahnhöfe und Industriebauten.
 import * as THREE from 'three';
 import { Form, zufall } from './form.js';
+import { stoff } from './stoffe.js';
 
 const RAHMEN = '#ece7da', GLASF = '#28323a';
 
@@ -66,18 +67,48 @@ function haufen(f, x, z, r, h, art, c, seed) {
   g.computeVertexNormals(); f.mit(art).koerper(g, x, 0, z, c);
 }
 
+/** Bahnsteig mit Kante, Empfangsgebäude, Bank, Schild, Laternen und Wasserkran; dv verschiebt alles quer zum Gleis. */
+function bahnsteig(f, L, dv) {
+  const h = L / 2, z = v => v - dv;
+  f.mit('mauer').box(0, -0.3, z(-5.5), L, 0.95, 2.5, '#a08c7c').mit('fels').box(0, 0.65, z(-4.36), L, 0.12, 0.42, '#c9c3b6').mit('schotter').box(0, 0.6, z(-5.7), L, 0.13, 2.2, '#b3a48c').mit('lack').box(0, 0.772, z(-4.62), L, 0.006, 0.09, '#f2efe6');
+  f.form(haus(9, 5, 3.6, { wand: '#dccba8', dach: '#a5523a', art: 'mauer', giebel: 'holz', giebelfarbe: '#6f5138', laden: '#3f5c48' }), -8, 0, z(-10.4));
+  f.mit('holz').box(-8, 2.95, z(-7.35), 9.4, 0.12, 1.5, '#6f5138'); for (const x of [-12.2, -8, -3.8]) f.box(x, 0.7, z(-6.75), 0.14, 2.3, 0.14, '#6f5138');
+  f.mit('holz').box(5, 1.2, z(-6.2), 2.4, 0.07, 0.5, '#7a5a3c').box(5, 1.35, z(-6.45), 2.4, 0.42, 0.06, '#7a5a3c').mit('guss'); for (const x of [4, 6]) f.box(x, 0.72, z(-6.25), 0.07, 0.5, 0.45, '#2a3230');
+  f.mit('lack').box(10.5, 2.5, z(-6.3), 5.6, 0.95, 0.1, '#0f3d7a');
+  f.mit('stahl'); for (const x of [8.2, 12.8]) f.rohr(x, 2.05, z(-6.36), 0.06, 2.7, '#77797a', 'y', 0.06, 8);
+  for (const x of h > 16 ? [-h + 2, 0.6, h - 3, ...(h > 26 ? [-h / 2 - 4, h / 2 + 3] : [])] : [0.6]) laterne(f, x, z(-6.4), 3.3);
+  // Wasserkran für die Dampfloks
+  f.mit('guss').rohr(h + 0.8, 1.6, z(-4.6), 0.16, 3.3, '#2e4238', 'y', 0.12, 10).rohr(h + 0.8, 3.25, z(-3.7), 0.09, 1.9, '#2e4238', 'z', 0.09, 8).rohr(h + 0.8, 2.9, z(-2.8), 0.1, 0.7, '#3a3532', 'y', 0.08, 8);
+}
+/** Eigener Bahnhof mit 1 bis 4 Gleisen; ab drei Gleisen auch mit Bahnsteig gegenüber. */
+export function bahnhofBauen(gleise, laenge) {
+  const f = new Form(), dv = (gleise - 1) * 2.2 - 2.2, L = laenge - 4; bahnsteig(f, L, dv);
+  if (gleise > 2) {
+    const z = 5.5 + dv;
+    f.mit('mauer').box(0, -0.3, z, L, 0.95, 2.5, '#a08c7c').mit('fels').box(0, 0.65, z - 1.14, L, 0.12, 0.42, '#c9c3b6').mit('schotter').box(0, 0.6, z + 0.2, L, 0.13, 2.2, '#b3a48c').mit('lack').box(0, 0.772, z - 0.88, L, 0.006, 0.09, '#f2efe6');
+    f.mit('holz').box(0, 0.7, z + 1.1, 6.4, 2.4, 0.1, '#8a6a48').box(-3.2, 0.7, z + 0.55, 0.1, 2.4, 1.1, '#8a6a48').box(3.2, 0.7, z + 0.55, 0.1, 2.4, 1.1, '#8a6a48').box(0, 1.2, z + 0.75, 5.6, 0.07, 0.45, '#7a5a3c').mit('dach').box(0, 3.1, z + 0.35, 7.2, 0.14, 2.1, '#6b6a6c');
+    for (const x of [-L / 2 + 3, L / 2 - 3]) laterne(f, x, z + 0.9, 3.3);
+  }
+  return f;
+}
+let halle = null;
+/** Lagerhaus mit Rampe und Toren hinter dem Bahnsteig. */
+export function lagerhausBauen(b) {
+  if (!halle) {
+    const f = new Form(); f.form(haus(15, 7, 4.4, { wand: '#9a5a44', dach: '#6b6a6c', art: 'mauer', schornstein: false, steil: 0.4 }), 0, 0, 0);
+    f.mit('fels').box(0, -0.2, 4.2, 14, 1.0, 1.5, '#a29b8d').mit('holz'); for (const x of [-4.4, 4.4]) { f.box(x, 0.8, 3.56, 2.8, 2.7, 0.12, '#6e3a30'); for (const y of [1.1, 2.9]) f.box(x, y, 3.64, 2.8, 0.16, 0.06, '#e6e0d2'); }
+    f.mit('lack').box(0, 3.5, 3.56, 4.6, 0.7, 0.08, '#0f3d7a').box(0, 3.66, 3.61, 3.6, 0.12, 0.02, '#f4f2ec').box(0, 3.92, 3.61, 2.6, 0.12, 0.02, '#f4f2ec');
+    f.mit('holz'); for (const [x, y, c] of [[-1.6, 0.8, '#b08a5a'], [-0.7, 0.8, '#a07c4e'], [-1.2, 1.55, '#bb966a'], [1.6, 0.8, '#a58052']]) f.box(x, y, 4.2, 0.75, 0.75, 0.75, c);
+    halle = f.geometrie();
+  }
+  const m = new THREE.Mesh(halle, stoff); m.castShadow = m.receiveShadow = true;
+  const g = new THREE.Group(); g.add(m); m.position.set(b.eigen && b.laenge < 44 ? 14 : 15, 0, -12.2 - (b.eigen ? (b.gleiseZahl - 1) * 2.2 - 2.2 : 0));
+  return g;
+}
+
 export function betriebBauen(b, seed) {
   const f = new Form(), r = zufall(seed + b.id * 77);
-  // Bahnsteig, Ladestraße und Empfangsgebäude gibt es überall.
-  f.mit('mauer').box(0, -0.3, -5.5, 40, 0.95, 2.5, '#a08c7c').mit('fels').box(0, 0.65, -4.36, 40, 0.12, 0.42, '#c9c3b6').mit('schotter').box(0, 0.6, -5.7, 40, 0.13, 2.2, '#b3a48c').mit('lack').box(0, 0.772, -4.62, 40, 0.006, 0.09, '#f2efe6');
-  f.form(haus(9, 5, 3.6, { wand: '#dccba8', dach: '#a5523a', art: 'mauer', giebel: 'holz', giebelfarbe: '#6f5138', laden: '#3f5c48' }), -8, 0, -10.4);
-  f.mit('holz').box(-8, 2.95, -7.35, 9.4, 0.12, 1.5, '#6f5138'); for (const x of [-12.2, -8, -3.8]) f.box(x, 0.7, -6.75, 0.14, 2.3, 0.14, '#6f5138');
-  f.mit('holz').box(5, 1.2, -6.2, 2.4, 0.07, 0.5, '#7a5a3c').box(5, 1.35, -6.45, 2.4, 0.42, 0.06, '#7a5a3c').mit('guss'); for (const x of [4, 6]) f.box(x, 0.72, -6.25, 0.07, 0.5, 0.45, '#2a3230');
-  f.mit('lack').box(10.5, 2.5, -6.3, 5.6, 0.95, 0.1, '#0f3d7a');
-  f.mit('stahl'); for (const x of [8.2, 12.8]) f.rohr(x, 2.05, -6.36, 0.06, 2.7, '#77797a', 'y', 0.06, 8);
-  for (const x of [-18, 0.6, 17]) laterne(f, x, -6.4, 3.3);
-  // Wasserkran für die Dampfloks
-  f.mit('guss').rohr(20.8, 1.6, -4.6, 0.16, 3.3, '#2e4238', 'y', 0.12, 10).rohr(20.8, 3.25, -3.7, 0.09, 1.9, '#2e4238', 'z', 0.09, 8).rohr(20.8, 2.9, -2.8, 0.1, 0.7, '#3a3532', 'y', 0.08, 8);
+  bahnsteig(f, 40, 0);
 
   if (b.art === 'dorf') {
     const w = ['#e9dfc6', '#dcc49a', '#cfd8d6', '#ead2b6', '#dcbfae', '#e8e4d8'], d = ['#a5523a', '#8f4632', '#6b6a6c', '#b06045'], l = ['#3f5c48', '#6e3a30', '#40566e', null];
@@ -131,5 +162,5 @@ export function betriebBauen(b, seed) {
     f.mit('holz').box(-1, 2.8, 8.2, 6, 4, 3.6, '#6f4f3a').mit('dach').box(-1, 6.8, 8.2, 6.6, 0.18, 4.2, '#5d5b5c').mit('stahl'); for (const x of [-3.6, 1.6]) for (const z of [6.8, 9.6]) f.box(x, 0, z, 0.28, 2.9, 0.28, '#4e5358');
     f.koerper(new THREE.BoxGeometry(0.9, 1.4, 0.9), -1, 2.3, 6.9, '#4e5358', 0.5);
   }
-  return f.netz();
+  return f;
 }

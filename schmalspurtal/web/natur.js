@@ -1,7 +1,7 @@
 // Bäume, Büsche, Steine und Gras. Nahe Bäume haben viele Blattflächen, ferne wenige große.
 import * as THREE from 'three';
-import { zufall, misch } from './form.js';
-import { gemeinsam, stoff, ART, vertreten } from './stoffe.js';
+import { zufall, misch, weich } from './form.js';
+import { gemeinsam, stoff, uni, vertreten } from './stoffe.js';
 import { Form } from './form.js';
 
 const Z = 256, SPALTEN = 4, ZEILEN = 2;
@@ -93,6 +93,7 @@ function laubbaum(feld, o, fein, seed) {
     b.stamm(V(0, -0.4, 0), V(0.1, o.mitte * 0.75, 0), o.dick, o.dick * 0.6, o.rinde, 7);
     for (let i = 0; i < o.aeste; i++) { const w = i / o.aeste * 6.28 + r(), h = o.mitte * (0.55 + r() * 0.3); b.stamm(V(0.05, h, 0), V(Math.cos(w) * o.rx * 0.62, h + o.ry * (0.35 + r() * 0.55), Math.sin(w) * o.rx * 0.62), o.dick * 0.42, 0.04, o.rinde, 4); }
   }
+  else if (o.mitte > 7) b.stamm(V(0, -0.4, 0), V(0.05, o.mitte, 0), o.dick, o.dick * 0.7, o.rinde, 3);
   const n = fein ? o.karten : 15, g = o.gr * (fein ? 1 : 1.75);
   for (let i = 0; i < n; i++) {
     const h = 1 - 2 * (i + 0.5) / n, w = i * 2.39996 + r() * 0.5, q = Math.sqrt(1 - h * h), d = V(Math.cos(w) * q, h, Math.sin(w) * q), tief = fein && i % 4 === 0 ? 0.5 : 0.82 + r() * 0.16, buckel = 1 + Math.sin(w * 3 + h * 5) * 0.1;
@@ -116,9 +117,9 @@ function laubStoff(karte, gras) {
   // Der Alphakanal des Bildes muss 1 bleiben, sonst scheint die Seite durch die Blattränder.
   Object.assign(m, { blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.ZeroFactor, blendSrcAlpha: THREE.OneFactor, blendDstAlpha: THREE.OneFactor });
   gemeinsam(m, {
-    v: 'uniform float zeit;',
+    v: 'uniform float zeit, waldWeite;',
     b: gras ? 'float w0 = position.y * position.y * 1.4; vec2 o0 = instanceMatrix[3].xz; transformed.xz += vec2(sin(zeit * 1.9 + o0.x * 0.35 + o0.y * 0.2), cos(zeit * 1.5 + o0.y * 0.4)) * w0 * 0.16;'
-      : 'vec2 o0 = instanceMatrix[3].xz; float w0 = position.y * 0.1; transformed.xz += vec2(sin(zeit * 0.9 + o0.x * 0.06 + o0.y * 0.03), cos(zeit * 0.7 + o0.y * 0.07)) * w0 * w0 * 0.1; if (art > 0.5) transformed += vec3(sin(zeit * 2.6 + position.y * 2.1 + position.x * 3.0 + o0.x), sin(zeit * 2.1 + position.z * 3.1 + o0.y), cos(zeit * 2.3 + position.x * 2.7 + o0.x)) * 0.035;',
+      : 'vec2 o0 = instanceMatrix[3].xz; transformed *= 1.0 - smoothstep(waldWeite * 0.86, waldWeite, distance(o0, cameraPosition.xz)); float w0 = position.y * 0.1; transformed.xz += vec2(sin(zeit * 0.9 + o0.x * 0.06 + o0.y * 0.03), cos(zeit * 0.7 + o0.y * 0.07)) * w0 * w0 * 0.1; if (art > 0.5) transformed += vec3(sin(zeit * 2.6 + position.y * 2.1 + position.x * 3.0 + o0.x), sin(zeit * 2.1 + position.z * 3.1 + o0.y), cos(zeit * 2.3 + position.x * 2.7 + o0.x)) * 0.035;',
   }, '');
   const alt = m.onBeforeCompile;
   m.onBeforeCompile = s => {
@@ -132,15 +133,21 @@ function laubStoff(karte, gras) {
   return m;
 }
 
-let bild = null, form = null;
+const ALLE = [...Object.keys(ARTEN), 'stein'];
+let bild = null, form = null, stein = null;
+function steinForm() {
+  if (stein) return stein;
+  const f = new Form('fels'), s = new THREE.IcosahedronGeometry(0.6, 2), a = s.attributes.position;
+  for (let i = 0; i < a.count; i++) { const x = a.getX(i), y = a.getY(i), z = a.getZ(i), k = 1 + Math.sin(x * 5 + 1) * 0.14 + Math.sin(z * 6 + y * 4) * 0.13; a.setXYZ(i, x * k * 1.25, y * k * 0.7, z * k); }
+  s.computeVertexNormals(); f.koerper(s, 0, 0.12, 0, '#9d978b');
+  return stein = f.geometrie();
+}
 export class Natur {
   constructor(gruppe, welt) {
-    this.welt = welt; this.nahWeite = 70; this.schattenWeite = 200; this.grasZahl = 6000; this.netze = {}; this.ort = new THREE.Vector3(1e9, 0, 0); this.grasOrt = new THREE.Vector3(1e9, 0, 0);
+    this.welt = welt; this.nahWeite = 70; this.schattenWeite = 200; this.grasZahl = 6000; this.netze = {}; this.weite = 560; this.felder = new Set(); this.ort = new THREE.Vector3(1e9, 0, 0); this.grasOrt = new THREE.Vector3(1e9, 0, 0);
     bild ??= atlas();
     form ??= Object.fromEntries(Object.entries(ARTEN).map(([n, f]) => [n, [f(true), f(false)]]));
     const m = laubStoff(bild, false);
-    this.liste = Object.fromEntries(Object.keys(ARTEN).map(n => [n, []]));
-    for (const n of Object.keys(ARTEN)) this.netze[n] = null;
     this.gruppe = gruppe; this.material = m;
     const g = new Laub();
     for (const [i, f] of ['gras', 'gras', 'blume'].entries()) { const w = i * 1.05; if (i < 2) g.karte(f, V(0, 0.3, 0), V(Math.cos(w) * 0.42, 0, Math.sin(w) * 0.42), V(0, 0.32, 0), V(0, 1, 0), 1); }
@@ -150,60 +157,69 @@ export class Natur {
     this.blumen = new THREE.InstancedMesh(h.geometrie(), this.gras.material, 900);
     this.blumen.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(2700).fill(0.85), 3);
     for (const q of [this.gras, this.blumen]) { q.frustumCulled = false; q.receiveShadow = true; q.count = 0; q.layers.set(1); gruppe.add(q); }
-  }
-  /** Übernimmt die Pflanzenliste: {art, x, z, g(röße), d(rehung)}. */
-  setzen(liste, steine) {
-    for (const b of liste) this.liste[b.art].push(b);
-    for (const [n, l] of Object.entries(this.liste)) {
-      this.netze[n] = [0, 1].map(i => {
-        const q = new THREE.InstancedMesh(form[n][i], this.material, Math.max(1, l.length));
-        q.castShadow = true; q.receiveShadow = true; q.frustumCulled = false; q.count = 0; this.gruppe.add(q);
+    for (const n of ALLE) {
+      const paar = n === 'stein' ? [steinForm(), null] : form[n];
+      this.netze[n] = paar.map((g, i) => {
+        if (!g) return null;
+        const q = new THREE.InstancedMesh(g, n === 'stein' ? stoff : m, i ? 4200 : n === 'stein' ? 900 : 1100);
+        q.castShadow = q.receiveShadow = true; q.frustumCulled = false; q.count = 0; gruppe.add(q);
         if (i) { q.onBeforeShadow = () => { q.voll = q.count; q.count = q.schatten; }; q.onAfterShadow = () => { q.count = q.voll; }; } // weit weg fällt kein sichtbarer Schatten
         return q;
       });
-      this.gruppe.add(vertreten(this.netze[n][0], form[n][1]));
-      for (const b of l) b.m = new Float32Array(16);
+      if (n === 'stein') this.netze[n][0].layers.set(1); else gruppe.add(vertreten(this.netze[n][0], form[n][1]));
     }
-    const f = new Form('fels'), r = zufall(4);
-    const s = new THREE.IcosahedronGeometry(0.6, 2), a = s.attributes.position;
-    for (let i = 0; i < a.count; i++) { const x = a.getX(i), y = a.getY(i), z = a.getZ(i), k = 1 + Math.sin(x * 5 + 1) * 0.14 + Math.sin(z * 6 + y * 4) * 0.13; a.setXYZ(i, x * k * 1.25, y * k * 0.7, z * k); }
-    s.computeVertexNormals(); f.koerper(s, 0, 0.12, 0, '#9d978b');
-    this.steine = new THREE.InstancedMesh(f.geometrie(), stoff, Math.max(1, steine.length)); this.steine.count = 0; this.steine.layers.set(1); for (const b of steine) b.m = new Float32Array(16);
-    this.steinListe = steine; this.steine.castShadow = this.steine.receiveShadow = true; this.steine.frustumCulled = false; this.gruppe.add(this.steine);
-    this.stellen(null, 0);
   }
-  /** Stellt Pflanzen nach Geländeänderungen neu auf. */
-  stellen(box, R) {
-    const o = new THREE.Object3D(), W = this.welt, frei = b => W.naeheBei(b.x, b.z) >= 5.6 && !W.amHaus(b.x, b.z);
-    const drin = b => !box || (b.x > box.x0 - R && b.x < box.x1 + R && b.z > box.z0 - R && b.z < box.z1 + R);
-    for (const l of Object.values(this.liste)) for (const b of l) {
-      if (!drin(b)) continue;
-      b.y = W.hoehe(b.x, b.z) - 0.1; b.da = frei(b);
-      o.position.set(b.x, b.y, b.z); o.rotation.set((b.d % 0.1) - 0.05, b.d, 0); o.scale.set(b.g, b.g * (0.92 + (b.d % 0.17)), b.g); o.updateMatrix(); o.matrix.toArray(b.m);
+  /** Lässt auf einem Feld Pflanzen und Steine wachsen; der Seed bestimmt, wo. */
+  saeen(f) {
+    const W = this.welt, E = W.erde, T = 4.35, n = 23, l = Object.fromEntries(ALLE.map(a => [a, []]));
+    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+      const a = f.i * n + i, b = f.j * n + j, p = E.wurf(a, b, 20), x = f.i * 100 + (i + 0.1 + E.wurf(a, b, 21) * 0.8) * T, z = f.j * 100 + (j + 0.1 + E.wurf(a, b, 22) * 0.8) * T, h = E.grund(x, z);
+      if (h < 1.1 || h > 66) continue;
+      const D = E.wald(x, z), g = 0.6 + E.wurf(a, b, 23) * 0.8, d = E.wurf(a, b, 24) * 6;
+      if (h > 1.7 && p < D * 0.5 * (h > 50 ? 0.5 : 1) + 0.013) {
+        if (W.gerodet(x, z)) continue;
+        const aus = E.regionen(x, z), w = E.w, nadel = h > 20 || E.rausch(x / 60, z / 60 + 70) > 0.5 - aus * (w[3] * 0.3 + w[2] * 0.14 - w[4] * 0.14 - w[0] * 0.12), q = E.wurf(a, b, 25);
+        l[nadel ? (q < 0.42 ? 'fichte' : q < 0.82 ? 'fichte2' : 'kiefer') : q < 0.62 - w[4] * aus * 0.3 ? 'buche' : 'birke'].push(x, z, 0.72 + g * 0.42 - weich(34, 62, h) * 0.35, d);
+      } else if (p > 0.93 && E.rausch(x / 30 + 12, z / 30 + 44) > 0.42 && !W.gerodet(x, z)) l.busch.push(x, z, g, d);
+      else if (p > 0.905 && p < 0.92 + weich(20, 40, h) * 0.02 && !W.gerodet(x, z)) l.stein.push(x, z, g * (0.5 + E.wurf(a, b, 26) * 1.3), d);
     }
-    this.steinListe?.forEach(b => { if (!drin(b)) return; b.y = W.hoehe(b.x, b.z); o.position.set(b.x, b.y - 0.1 * b.g, b.z); o.rotation.set(b.d, b.d * 3, 0); o.scale.setScalar(frei(b) ? b.g : 0.0001); o.updateMatrix(); o.matrix.toArray(b.m); });
-    this.ort.x = 1e9; this.grasOrt.x = 1e9;
+    f.pflanzen = {};
+    for (const a of ALLE) { const L = l[a], k = L.length / 4; if (k) f.pflanzen[a] = { L: new Float32Array(L), M: new Float32Array(k * 16), n: k }; }
+    this.felder.add(f); this.stellen(f); this.ort.x = 1e9;
+  }
+  weg(f) { this.felder.delete(f); f.pflanzen = null; }
+  /** Stellt die Pflanzen eines Felds auf den Boden, auch nach Geländeänderungen. */
+  stellen(f) {
+    const o = new THREE.Object3D(), W = this.welt;
+    for (const [a, q] of Object.entries(f.pflanzen)) for (let i = 0; i < q.n; i++) {
+      const x = q.L[i * 4], z = q.L[i * 4 + 1], g = q.L[i * 4 + 2], d = q.L[i * 4 + 3], y = W.hoehe(x, z), da = W.naeheBei(x, z) >= 5.6 && y > 0.5;
+      if (a === 'stein') { o.position.set(x, y - 0.1 * g, z); o.rotation.set(d, d * 3, 0); o.scale.setScalar(g); } else { o.position.set(x, y - 0.1, z); o.rotation.set((d % 0.1) - 0.05, d, 0); o.scale.set(g, g * (0.92 + (d % 0.17)), g); }
+      o.updateMatrix(); o.matrix.toArray(q.M, i * 16); q.M[i * 16 + 15] = da ? 1 : 0;
+    }
   }
   aktuell(blick, ziel, kamera) {
     const p = kamera.position;
     if (this.nr !== blick.nr || this.ort.x > 1e8) {
       this.nr = blick.nr; this.ort.copy(p);
-      const R = this.nahWeite * this.nahWeite;
-      for (const [n, l] of Object.entries(this.liste)) {
-        const [nah, fern] = this.netze[n], A = nah.instanceMatrix.array, B = fern.instanceMatrix.array, klein = n === 'busch';
-        // Ferne Bäume mit Schatten kommen zuerst, damit sich ihre Zahl im Schattenbild begrenzen lässt.
-        let i = 0, j = 0; const S = this.schattenWeite ** 2;
-        for (const runde of [0, 1]) { for (const b of l) {
-          if (!b.da) continue;
-          const dx = b.x - p.x, dy = b.y - p.y, dz = b.z - p.z, d = dx * dx + dy * dy + dz * dz;
-          if ((d < S) !== !runde || (d > 1600 && !blick.sieht(b.x, b.y + 4, b.z, 7))) continue;
-          if (d < R) { A.set(b.m, i * 16); i++; } else if (!klein || d < R * 9) { B.set(b.m, j * 16); j++; }
-        } if (!runde) fern.schatten = j; }
-        nah.count = i; fern.count = j;
-        for (const [q, k] of [[nah, i], [fern, j]]) { q.visible = k > 0; q.instanceMatrix.clearUpdateRanges(); q.instanceMatrix.addUpdateRange(0, k * 16); q.instanceMatrix.needsUpdate = true; }
+      const R = this.nahWeite ** 2, S = this.schattenWeite ** 2, W = this.weite ** 2, z = Object.fromEntries(ALLE.map(n => [n, [0, 0]]));
+      // Ferne Bäume mit Schatten kommen zuerst, damit sich ihre Zahl im Schattenbild begrenzen lässt.
+      const nahe = [], weite = [];
+      for (const f of this.felder) { const x = f.i * 100 + 50, q = f.j * 100 + 50, d = Math.hypot(x - p.x, q - p.z); if (d > this.weite + 71 || (d > 115 && !blick.sieht(x, f.hoehen[924] + 4, q, 80))) continue; if (d < this.schattenWeite + 71) nahe.push(f); if (d > this.schattenWeite - 71) weite.push(f); }
+      for (const [runde, felder] of [[0, nahe], [1, weite]]) {
+        for (const f of felder) for (const n in f.pflanzen) {
+          const q = f.pflanzen[n].M, N = f.pflanzen[n].n, [nah, fern] = this.netze[n], A = nah.instanceMatrix.array, B = fern?.instanceMatrix.array, c = z[n], grenze = n === 'stein' ? 19600 : n === 'busch' ? Math.min(W, R * 9) : W;
+          for (let k = 0; k < N * 16; k += 16) {
+            if (!q[k + 15]) continue;
+            const x = q[k + 12], y = q[k + 13], u = q[k + 14], dx = x - p.x, dy = y - p.y, dz = u - p.z, d = dx * dx + dy * dy + dz * dz;
+            if (d > grenze || (d < S) !== !runde || (d > 1600 && !blick.sieht(x, y + 4, u, 7))) continue;
+            let Z, i; if (d < R || !B) { if (c[0] >= nah.instanceMatrix.count) continue; Z = A; i = c[0]++ * 16; } else { if (c[1] >= 4200) continue; Z = B; i = c[1]++ * 16; }
+            for (let e = 0; e < 16; e++) Z[i + e] = q[k + e];
+          }
+        }
+        if (!runde) for (const n of ALLE) if (this.netze[n][1]) this.netze[n][1].schatten = z[n][1];
       }
+      for (const n of ALLE) this.netze[n].forEach((q, i) => { if (!q) return; const k = z[n][i]; q.count = k; q.visible = k > 0; q.instanceMatrix.clearUpdateRanges(); q.instanceMatrix.addUpdateRange(0, k * 16); q.instanceMatrix.needsUpdate = true; });
     }
-    if (this.steinNr !== this.nr) { this.steinNr = this.nr; let i = 0; const A = this.steine.instanceMatrix.array; for (const b of this.steinListe) if ((b.x - p.x) ** 2 + (b.z - p.z) ** 2 < 19600 && blick.sieht(b.x, b.y, b.z, 2)) A.set(b.m, 16 * i++); this.steine.count = i; this.steine.visible = i > 0; this.steine.instanceMatrix.needsUpdate = true; }
     // Gras in einem Kreis um den Blickpunkt
     const hoch = p.y - this.welt.hoehe(p.x, p.z), an = this.grasZahl > 0 && hoch < 46;
     this.gras.visible = this.blumen.visible = an;

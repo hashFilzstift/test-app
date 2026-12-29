@@ -96,7 +96,7 @@ export function texturenErzeugen() {
 // ---------- Gemeinsame Werte aller Shader ----------
 export const sonne = new THREE.Vector3(0.52, 0.62, 0.4).normalize();
 export const uni = {
-  tFarbe: { value: null }, tNorm: { value: null }, zeit: { value: 0 }, sonne: { value: sonne }, dunst: { value: 0.00095 },
+  tFarbe: { value: null }, tNorm: { value: null }, zeit: { value: 0 }, sonne: { value: sonne }, dunst: { value: 0.00095 }, waldWeite: { value: 560 }, loch: { value: Array.from({ length: 6 }, () => new THREE.Vector3(1e7, 0, 1e7)) }, lochRichtung: { value: Array.from({ length: 6 }, () => new THREE.Vector2(1, 0)) },
   skala: { value: LISTE.map(l => 1 / l[1]) }, metall: { value: LISTE.map(l => l[2]) }, staerke: { value: LISTE.map(l => l[3]) },
 };
 export const LUFT = /* glsl */`
@@ -164,10 +164,14 @@ export const stoffFlotte = gemeinsam(new THREE.MeshStandardMaterial({ vertexColo
 export const stoffGelaende = gemeinsam(new THREE.MeshStandardMaterial({ vertexColors: true }), {
   v: 'attribute vec4 gewicht; varying vec4 vGew;', b: 'vGew = gewicht;',
   f: /* glsl */`
-varying vec4 vGew;
+varying vec4 vGew; uniform vec3 loch[6]; uniform vec2 lochRichtung[6];
 void lage(int L, vec2 p, float k, inout vec4 f, inout vec4 n) { vec2 u = p * k; vec2 dx = dFdx(p) * k, dy = dFdy(p) * k; f = textureGrad(tFarbe, vec3(u, float(L)), dx, dy); n = textureGrad(tNorm, vec3(u, float(L)), dx, dy); }`,
 }, /* glsl */`
 {
+  for (int i = 0; i < 6; i++) { // Tunnelöffnungen
+    vec3 d = vWelt - loch[i]; float u = dot(d.xz, lochRichtung[i]), v = abs(dot(d.xz, vec2(-lochRichtung[i].y, lochRichtung[i].x)));
+    if (u > -4.0 && u < 7.0 && v < 2.6 && d.y > -0.3 && d.y < 4.75 - v * v * 0.2) discard;
+  }
   vec2 p = vWelt.xz; vec4 f, n, f2, n2; float gross;
   gross = texture(tNorm, vec3(p / 83.0, ${ART.glatt}.0)).b * 0.6 + texture(tNorm, vec3(p.yx / 31.0, ${ART.erde}.0)).b * 0.4;
   lage(${ART.gras}, p, 0.31, f, n);
@@ -178,7 +182,7 @@ void lage(int L, vec2 p, float k, inout vec4 f, inout vec4 n) { vec2 u = p * k; 
   g.x += smoothstep(0.62, 0.8, gross) * 0.25;
   if (g.x > 0.01) { lage(${ART.erde}, p, 0.29, f, n); float w = smoothstep(0.28, 0.72, g.x + (n.b - h) * 0.55); farbe = mix(farbe, vec3(0.235, 0.165, 0.1) * f.rgb * 2.0, w); b = mix(b, (n.xy * 2.0 - 1.0), w); h = mix(h, n.b, w); }
   if (g.z > 0.01) { lage(${ART.sand}, p, 0.28, f, n); float w = smoothstep(0.25, 0.75, g.z + (n.b - h) * 0.4); farbe = mix(farbe, mix(vec3(0.5, 0.4, 0.245), vec3(0.17, 0.15, 0.1), smoothstep(0.35, -0.6, vWelt.y)) * f.rgb * 2.0, w); b = mix(b, (n.xy * 2.0 - 1.0) * 0.6, w); h = mix(h, n.b, w); rau = mix(rau, mix(0.35, 0.95, smoothstep(0.1, 0.6, vWelt.y)), w); }
-  if (g.y > 0.01) { vec3 a = abs(vObjN); vec2 q = a.y > 0.72 ? p : (a.x > a.z ? vWelt.zy : vWelt.xy); lage(${ART.fels}, q, 0.13, f, n); lage(${ART.fels}, q * 1.0 + 3.7, 0.037, f2, n2); float w = smoothstep(0.3, 0.6, g.y + (n.b - h) * 0.5); farbe = mix(farbe, vec3(0.3, 0.285, 0.26) * f.rgb * f2.rgb * 4.4, w); b = mix(b, (n.xy * 2.0 - 1.0) * 1.2 + (n2.xy * 2.0 - 1.0), w); h = mix(h, n.b, w); rau = mix(rau, 0.86, w); }
+  if (g.y > 0.01) { vec3 a = abs(vObjN); vec2 q = a.y > 0.72 ? p : (a.x > a.z ? vWelt.zy : vWelt.xy); lage(${ART.fels}, q, 0.13, f, n); lage(${ART.fels}, q * 1.0 + 3.7, 0.037, f2, n2); float weit = smoothstep(200.0, 800.0, length(vWelt - cameraPosition)); f.rgb = mix(f.rgb, vec3(0.47), weit); n.xy = mix(n.xy, vec2(0.5), weit); float w = smoothstep(0.3, 0.6, g.y + (n.b - h) * 0.5); farbe = mix(farbe, vec3(0.3, 0.285, 0.26) * f.rgb * f2.rgb * 4.4, w); b = mix(b, (n.xy * 2.0 - 1.0) * 1.2 + (n2.xy * 2.0 - 1.0), w); h = mix(h, n.b, w); rau = mix(rau, 0.86, w); }
   if (g.w > 0.01) { lage(${ART.schotter}, p, 0.5, f, n); float w = smoothstep(0.35, 0.65, g.w + (n.b - h) * 0.5); farbe = mix(farbe, vec3(0.27, 0.245, 0.215) * f.rgb * 2.0, w); b = mix(b, (n.xy * 2.0 - 1.0) * 1.3, w); }
   diffuseColor.rgb = farbe * mix(0.72, 1.0, h); roughnessFactor = rau; metalnessFactor = 0.0;
   normal = beulen(normal, b, dFdx(p), dFdy(p));

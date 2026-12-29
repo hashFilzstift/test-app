@@ -2,7 +2,6 @@
 import * as THREE from 'three';
 import { klemme } from './form.js';
 import { ort } from './gleis.js';
-import { GUETER, BETRIEBE } from './welt.js';
 
 export const LOKS = {
   dampf: { name: 'Dampflok', preis: 8000, tempo: 11, zug: 1.5 },
@@ -20,7 +19,7 @@ const NACHLAUF = 10; // so weit hinter dem Zug bleibt das Gleis gesperrt
 export class Zug {
   constructor(spiel, d) {
     this.sp = spiel; this.netz = spiel.netz;
-    Object.assign(this, { id: d.id, name: d.name, art: d.art, farbe: d.farbe, wagen: d.wagen.map(w => ({ art: w.art, gut: w.gut ?? null, menge: w.menge ?? 0, von: w.von ?? null })), pfad: d.pfad, s: d.s, v: 0, regler: 0, dir: d.dir ?? 1, auto: !!d.auto, plan: d.plan ?? [], idx: d.idx ?? 0, weg: null, fahrt: 1, pause: 0, text: '', verdient: d.verdient ?? 0 });
+    Object.assign(this, { id: d.id, name: d.name, art: d.art, farbe: d.farbe, wagen: d.wagen.map(w => ({ art: w.art, gut: w.gut ?? null, menge: w.menge ?? 0, von: w.von ?? null, ab: w.ab ?? w.von ?? null })), pfad: d.pfad, s: d.s, v: 0, regler: 0, dir: d.dir ?? 1, auto: !!d.auto, plan: d.plan ?? [], idx: d.idx ?? 0, weg: null, fahrt: 1, pause: 0, text: '', verdient: d.verdient ?? 0 });
     this.lok = LOKS[this.art];
     this.hinten = VORN + this.wagen.length * TEILUNG;
     // Nur die Lagen der Fahrzeuge; gezeichnet werden alle Züge gemeinsam von der Flotte.
@@ -99,23 +98,27 @@ export class Zug {
 
   planen() {
     const B = this.sp.welt.betriebe, ziel = B[this.plan[this.idx]];
-    if (!ziel) { this.idx = 0; return; }
+    if (!ziel || ziel.weg) { this.idx = (this.idx + 1) % this.plan.length; this.pause = 1; return; }
+    if ((ziel.laenge ?? 44) < this.hinten + VORN + 4) { this.text = `Zug ist zu lang für ${ziel.ort}`; this.pause = 3; return; }
     const fremd = new Set(this.sp.zuege.filter(z => z !== this).flatMap(z => z.belegt()));
     const vorn = this.pfad.at(-1), hint = this.pfad[0], P = this.gesamt;
     const starts = [{ e: vorn.e, r: vorn.r, d: P - this.mitte, f: 1 }, { e: hint.e, r: -hint.r, d: this.mitte, f: -1 }];
     if (this.halt()?.id === ziel.id) { this.idx = (this.idx + 1) % this.plan.length; return; }
+    // Wer schon viel länger auf dasselbe Ziel wartet, darf zuerst; höchstens 45 s lang, damit nichts klemmt.
+    if ((this.nachsicht ?? 0) < 45 && this.sp.zuege.some(z => z !== this && z.auto && !z.weg && z.plan.length > 1 && z.plan[z.idx] === ziel.id && (z.wartet ?? 0) > (this.wartet ?? 0) + 15 && (z.nachsicht ?? 0) < 45)) { this.nachsicht = (this.nachsicht ?? 0) + 1.5; this.pause = 1.5; this.text = `Lässt vor ${ziel.ort} andere Züge vor`; return; }
     const kreuz = new Set(this.sp.zuege.filter(z => z !== this).flatMap(z => z.belegteKnoten()));
     const w = this.netz.weg(starts, new Set(ziel.gleise), id => !fremd.has(id), n => !kreuz.has(n));
     this.pause = 1.5;
     if (!w) { this.text = this.netz.weg(starts, new Set(ziel.gleise), () => true) ? (this.sp.leitung.fest() ? `Zu viele Züge: kein freies Gleis in ${ziel.ort}` : `Wartet auf freie Strecke nach ${ziel.ort}`) : `Kein Gleis nach ${ziel.ort}`; return; }
     if (!this.sp.leitung.darf(this, ziel.id)) { this.text = `Lässt vor ${ziel.ort} andere Züge vor`; return; }
-    this.pause = 0;
+    this.pause = 0; this.wartet = 0; this.nachsicht = 0;
     this.fahrt = w.start.f; this.dir = w.start.f; this.weg = w.weg; this.ziel = ziel; this.zielKante = w.weg.at(-1)?.e; this.text = `Fährt nach ${ziel.ort}`;
   }
   rest() {
     const w = this.weg.reduce((a, p) => a + this.laengeVon(p), 0), z = this.netz.kanten.get(this.zielKante).laenge / 2;
     return (this.fahrt > 0 ? this.gesamt - this.mitte : this.mitte) + w - z;
   }
+  /** Bahnhof, in dem der Zug steht, oder null. */
   halt() {
     for (const s of [this.mitte, this.s, this.s - this.hinten + 3]) {
       let a = 0;
@@ -144,7 +147,7 @@ export class Zug {
         // Erst wenn alles aus- und eingeladen ist, geht es weiter.
         const h = this.v === 0 ? this.halt() : null, laedt = h ? this.umladen(dt, h) : false;
         if (h && laedt) this.text = laedt === 'aus' ? `Entlädt in ${h.ort}` : `Lädt in ${h.ort}`;
-        this.pause -= dt;
+        this.pause -= dt; this.wartet = laedt ? 0 : (this.wartet ?? 0) + dt;
         if (!laedt && this.pause <= 0) { if (this.plan.length > 1) this.planen(); else this.text = 'Fahrplan braucht zwei Halte'; }
       }
       if (this.weg) {
@@ -173,14 +176,23 @@ export class Zug {
   }
 
   // ---------- Laden ----------
-  /** Nächster Handgriff am Bahnsteig: { w, gut } mit art 'aus' oder 'ein', sonst null. */
+  /** Nächster Handgriff am Bahnsteig: { art: 'aus' oder 'ein', tun }, sonst null. */
   handgriff(b) {
-    const a = BETRIEBE[b.art], B = this.sp.welt.betriebe;
-    for (const w of this.wagen) if (w.menge > 0 && w.von !== b.id && a.nimmt.includes(w.gut)) return { art: 'aus', w, gut: w.gut };
+    const m = this.sp.markt, B = this.sp.welt.betriebe, andere = this.auto ? this.plan.filter(id => id !== b.id).map(id => B[id]).filter(Boolean) : [];
     for (const w of this.wagen) {
-      if (w.menge >= WAGEN[w.art].platz) continue;
-      const gut = WAGEN[w.art].gut.find(q => (b.lager[q] ?? 0) >= 1 && (!w.menge || (w.gut === q && w.von === b.id)) && (a.gibt[q] || a.macht?.wird === q) && (!this.auto || this.plan.some(id => id !== b.id && BETRIEBE[B[id].art].nimmt.includes(q))));
-      if (gut) return { art: 'ein', w, gut };
+      if (!w.menge || w.ab === b.id) continue;
+      const weg = tun => ({ art: 'aus', tun: () => { w.menge--; tun(w.gut); if (!w.menge) { w.gut = null; w.von = null; w.ab = null; } } }), q = m.kaeufer(b, w.gut, w.von);
+      if (q) return weg(gut => { const v = B[w.von] ?? b, preis = m.preis(q, gut) * Math.hypot(b.x - v.x, b.z - v.z) / 100; m.verkauft(q, gut); this.sp.liefern(this, b, q, gut, preis); });
+      // Ins Lagerhaus nur, wenn unterwegs niemand die Ware kauft.
+      if (b.lagerhaus && m.lagerSumme(b) < 400 && !andere.some(o => m.kaeufer(o, w.gut, w.von))) return weg(gut => m.einlagern(b, gut, w.von));
+    }
+    for (const w of this.wagen) {
+      if (w.menge >= WAGEN[w.art].platz || (w.menge && w.ab !== b.id)) continue;
+      for (const gut of WAGEN[w.art].gut) {
+        if (w.menge && w.gut !== gut) continue;
+        const v = m.vorrat(b, gut, (von, lager) => (!w.menge || w.von === von) && (!this.auto || andere.some(o => m.kaeufer(o, gut, von) || (!lager && o.lagerhaus && m.lagerSumme(o) < 380))));
+        if (v) return { art: 'ein', tun: () => { v.nimm(); w.gut = gut; w.von = v.von; w.ab = b.id; w.menge++; } };
+      }
     }
     return null;
   }
@@ -190,14 +202,7 @@ export class Zug {
     if (!h) { this.ladeUhr = 0; return false; }
     this.ladeUhr = (this.ladeUhr ?? 0) + dt;
     if (this.ladeUhr < 0.16) return h.art;
-    this.ladeUhr = 0;
-    const { w, gut } = h;
-    if (h.art === 'aus') {
-      const v = this.sp.welt.betriebe[w.von], weit = Math.hypot(b.x - v.x, b.z - v.z);
-      w.menge--;
-      this.sp.liefern(this, b, gut, GUETER[gut].preis * weit / 100);
-      if (!w.menge) { w.gut = null; w.von = null; }
-    } else { b.lager[gut]--; w.gut = gut; w.von = b.id; w.menge++; }
+    this.ladeUhr = 0; h.tun();
     return h.art;
   }
 
@@ -231,7 +236,7 @@ export class Leitung {
   constructor(spiel) { this.sp = spiel; this.stand = -1; this.ueber = new Map(); }
   /** Bahnhöfe, durch die der Weg von a nach b führt; null, wenn es keinen Weg gibt. */
   zwischen(a, b) {
-    const n = this.sp.netz, B = this.sp.welt.betriebe, k = a * 100 + b;
+    const n = this.sp.netz, B = this.sp.welt.betriebe, k = a * 10000 + b;
     if (this.stand !== n.stand) { this.ueber.clear(); this.stand = n.stand; }
     if (!this.ueber.has(k)) {
       const w = n.weg(B[a].gleise.flatMap(e => [{ e, r: 1, d: 0 }, { e, r: -1, d: 0 }]), new Set(B[b].gleise), () => true);
@@ -239,23 +244,26 @@ export class Leitung {
     }
     return this.ueber.get(k);
   }
-  /** Wie viele Züge können von diesem Stand aus nacheinander noch ihre nächste Fahrt machen? */
+  /** Wie viele Züge können von diesem Stand aus irgendwann noch einmal fahren? Spielt die Fahrten in Gedanken durch. */
   beweglich(ort, idx, plaene) {
-    const n = plaene.length; let best = 0, schritte = 0;
-    const voll = h => ort.reduce((a, o) => a + (o === h), 0) >= 2;
-    const suche = (maske, zahl) => {
-      best = Math.max(best, zahl); if (best === n || schritte++ > 4000) return;
-      for (let i = 0; i < n; i++) {
-        if (maske & (1 << i) || !plaene[i]) continue;
-        const von = ort[i]; let j = idx[i]; if (plaene[i][j] === von) j = (j + 1) % plaene[i].length;
-        const nach = plaene[i][j], u = von === null ? [] : this.zwischen(von, nach);
-        if (!u || voll(nach) || u.some(voll)) continue;
-        ort[i] = nach; suche(maske | (1 << i), zahl + 1); ort[i] = von;
-        if (best === n) return;
+    const n = plaene.length, B = this.sp.welt.betriebe, alle = plaene.reduce((a, p, i) => p ? a | (1 << i) : a, 0), sah = new Set(); let da = 0, schritte = 0;
+    const voll = h => { let a = 0; for (const o of ort) if (o === h) a++; return a >= (B[h].gleise?.length ?? 2); };
+    const suche = () => {
+      const k = ort.join() + '|' + idx.join(); if (sah.has(k) || schritte++ > 2500) return; sah.add(k);
+      // Züge, die noch nie dran waren, zuerst
+      for (const neu of [true, false]) for (let i = 0; i < n; i++) {
+        if (!plaene[i] || !(da & (1 << i)) !== neu) continue;
+        const L = plaene[i].length, von = ort[i], alt = idx[i]; let j = alt % L; if (plaene[i][j] === von) j = (j + 1) % L;
+        const nach = plaene[i][j]; if (nach === von || B[nach].weg || voll(nach)) continue;
+        const u = von === null ? [] : this.zwischen(von, nach); if (!u || u.some(voll)) continue;
+        da |= 1 << i; if (da === alle) return;
+        ort[i] = nach; idx[i] = (j + 1) % L; suche(); ort[i] = von; idx[i] = alt;
+        if (da === alle) return;
       }
     };
-    suche(0, 0);
-    return best;
+    suche();
+    let zahl = 0; for (let i = 0; i < n; i++) if (da & (1 << i)) zahl++;
+    return zahl;
   }
   lage() {
     const Z = this.sp.zuege.slice(0, 20), ort = Z.map(z => z.weg ? z.ziel.id : z.halt()?.id ?? null), idx = Z.map(z => z.weg ? (z.idx + 1) % z.plan.length : z.idx);

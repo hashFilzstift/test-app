@@ -1,7 +1,7 @@
 // Darstellung der Gleise: Schotterbett und Schienen als ein Netz, Schwellen mit Kleineisen gebündelt, Brücken.
 import * as THREE from 'three';
 import { Form, klemme, misch } from './form.js';
-import { ART, stoff, vertreter } from './stoffe.js';
+import { ART, stoff, uni, vertreter } from './stoffe.js';
 
 export const SPUR = 0.56, KOPF = 0.06, ABSTAND = 0.68;
 const f0 = new THREE.Color();
@@ -106,87 +106,122 @@ function vereinen(S) {
   return g;
 }
 
+// ---------- Tunnel ----------
+const BOGEN = [[-2.35, -0.55], [-2.35, 2.3], [-2.1, 3.2], [-1.5, 3.95], [-0.75, 4.35], [0, 4.5], [0.75, 4.35], [1.5, 3.95], [2.1, 3.2], [2.35, 2.3], [2.35, -0.55]];
+/** Gemauerte Röhre, nur von innen zu sehen. */
+function roehre(P) {
+  const f = new Form('mauer'), q = (o, [v, y]) => [o.x - o.tz * v, o.y + y, o.z + o.tx * v];
+  for (let i = 0; i < P.length - 1; i++) { for (let k = 0; k < BOGEN.length - 1; k++) f.viereck(q(P[i], BOGEN[k + 1]), q(P[i], BOGEN[k]), q(P[i + 1], BOGEN[k]), q(P[i + 1], BOGEN[k + 1]), '#6d655b'); f.viereck(q(P[i], BOGEN[0]), q(P[i], BOGEN[10]), q(P[i + 1], BOGEN[10]), q(P[i + 1], BOGEN[0]), '#4a443d'); }
+  return f;
+}
+/** Portal; +x zeigt in den Berg. */
+function portal() {
+  const f = new Form('mauer'), u = [[-5.6, -1.4], [5.6, -1.4], [5.6, 5.4], [3.6, 7.3], [-3.6, 7.3], [-5.6, 5.4]], loch = BOGEN.map(([v, y]) => [v, y]);
+  f.platte(u, [loch], 2.6, -0.1, 0, 0, '#a5988a', Math.PI / 2);
+  f.mit('fels'); const b = BOGEN.slice(1, 10); // Bogensteine
+  for (let i = 0; i < b.length - 1; i++) { const [v0, y0] = b[i], [v1, y1] = b[i + 1], m = Math.hypot(v1 - v0, y1 - y0); f.koerper(new THREE.BoxGeometry(0.34, m * 1.04, 0.62), -1.42, (y0 + y1) / 2 + ((y0 + y1) / 2 - 2.2) * 0.07, -(v0 + v1) / 2 * 1.09, i % 2 ? '#c9c0ae' : '#b8ae9c', Math.atan2(-(v1 - v0), y1 - y0) , 0, 0); }
+  f.box(-0.1, 7.2, 0, 3.0, 0.36, 7.8, '#c4bba9').box(-1.45, 5.3, 0, 0.3, 0.9, 0.8, '#d2c9b6');
+  for (const s of [-1, 1]) f.koerper(new THREE.BoxGeometry(3.0, 0.34, 2.95), -0.1, 6.45, s * 4.65, '#c4bba9', s * 0.76).mit('mauer').box(-3.0, -1.4, s * 5.3, 3.6, 3.6, 0.7, '#a5988a').mit('fels').box(-3.0, 2.15, s * 5.3, 3.8, 0.24, 0.9, '#c4bba9');
+  return f.geometrie();
+}
+
+const RASTER = 100;
 export class Oberbau {
   constructor(gruppe, welt) {
-    this.gruppe = gruppe; this.welt = welt; this.teile = new Map(); this.schmutz = true; this.weite = 60;
+    this.gruppe = gruppe; this.welt = welt; this.teile = new Map(); this.felder = new Map(); this.schmutz = true; this.weite = 60;
     const I = (g, n, schatten) => { const m = new THREE.InstancedMesh(g, stoff, n); m.count = 0; m.frustumCulled = false; m.receiveShadow = true; m.castShadow = schatten; gruppe.add(m); return m; };
-    this.fern = I(schwelle(false), 9000, false); this.nah = I(schwelle(true), 700, false); this.laschen = I(lasche(), 400, false); this.boecke = I(prellbock(), 160, true); this.weichen = I(weichenbock(), 200, true);
+    this.fern = I(schwelle(false), 9000, false); this.nah = I(schwelle(true), 700, false); this.laschen = I(lasche(), 400, false); this.boecke = I(prellbock(), 600, true); this.weichen = I(weichenbock(), 900, true); this.portale = I(portal(), 300, true);
     for (const m of [this.nah, this.fern, this.laschen, this.boecke, this.weichen]) m.layers.set(1); // nicht im Spiegelbild
-    this.felder = [];
-    this.brueckenNetz = new THREE.Mesh(new THREE.BufferGeometry(), stoff); this.brueckenNetz.receiveShadow = true; gruppe.add(this.brueckenNetz);
-    this.brueckenNetz.castShadow = true;
   }
-  /** Bereitet eine Kante vor; gezeichnet wird gesammelt in aktuell(). */
+  feld(p) { const k = Math.floor(p.x / RASTER) + '/' + Math.floor(p.z / RASTER); let f = this.felder.get(k); if (!f) this.felder.set(k, f = { teile: new Set(), alt: true, lagen: [], stoesse: [], x: (Math.floor(p.x / RASTER) + 0.5) * RASTER, z: (Math.floor(p.z / RASTER) + 0.5) * RASTER }); return f; }
+  /** Merkt eine Kante vor; gebaut werden nur die Felder, die sich ändern. */
   dazu(e) {
-    const P = ausduennen(e.punkte), t = { straenge: [], bruecken: null };
-    let von = 0;
-    for (let i = 1; i < P.length; i++) { // Abschnitte mit und ohne Brücke
-      const auf = P[i - 1].bruecke && P[i].bruecke;
-      if (i === P.length - 1 || (P[i].bruecke && P[i + 1].bruecke) !== auf) { const Q = P.slice(von, i + 1); t.straenge.push([strang(Q, !auf, true), strang(Q, !auf, false), Q[Q.length >> 1]]); von = i; }
-    }
-    let l = [];
-    const ab = () => { if (l.length > 2) { t.bruecken ??= new Form(); t.bruecken.form(bruecke(l, this.welt), 0, 0, 0); } l = []; };
-    for (const p of e.punkte) if (p.bruecke) l.push(p); else ab();
-    ab();
+    this.weg(e.id);
+    const f = this.feld(e.punkte[e.punkte.length >> 1]), t = { e, f }; f.teile.add(t); f.alt = true;
     this.teile.set(e.id, t); this.schmutz = true;
   }
-  weg(id) { this.teile.delete(id); this.schmutz = true; }
-  bauen(netz) {
-    this.schmutz = false;
-    // Gleise je Feld von 100 x 100, einmal fein und einmal einfach
-    for (const f of this.felder) { for (const m of [f.fein, f.grob]) { this.gruppe.remove(m); m.geometry.dispose(); } f.grob.dispose(); }
-    this.felder = [];
-    const F = new Map();
-    for (const t of this.teile.values()) for (const s of t.straenge) { const k = Math.floor(s[2].x / 100) + '/' + Math.floor(s[2].z / 100); if (!F.has(k)) F.set(k, []); F.get(k).push(s); }
-    for (const l of F.values()) {
-      const fein = new THREE.Mesh(vereinen(l.map(s => s[0])), stoff), grob = new THREE.InstancedMesh(vereinen(l.map(s => s[1])), stoff, 1); fein.receiveShadow = grob.receiveShadow = true; fein.layers.set(1);
-      grob.setMatrixAt(0, new THREE.Matrix4()); let nah = false;
-      const f = { fein, grob, stelle: v => { nah = v; fein.visible = v; grob.count = v ? 0 : 1; } }; grob.spiegeln = { an: () => { grob.count = 1; }, aus: () => { grob.count = nah ? 0 : 1; } };
-      vertreter.add(grob); grob.addEventListener('dispose', () => vertreter.delete(grob));
-      fein.geometry.computeBoundingSphere(); f.kugel = fein.geometry.boundingSphere; grob.boundingSphere = f.kugel; this.gruppe.add(fein, grob); this.felder.push(f);
+  weg(id) { const t = this.teile.get(id); if (t) { t.f.teile.delete(t); t.f.alt = true; this.teile.delete(id); } this.schmutz = true; }
+  /** Schwellen an Weichen hängen vom Nachbargleis ab: dessen Feld ebenfalls erneuern. */
+  form(t) {
+    if (t.straenge) return;
+    const e = t.e, P = ausduennen(e.punkte); t.straenge = []; t.bauten = null; let von = 0;
+    for (let i = 1; i < P.length; i++) { // Abschnitte mit und ohne Brücke
+      const auf = !!(P[i - 1].bruecke && P[i].bruecke);
+      if (i === P.length - 1 || !!(P[i].bruecke && P[i + 1].bruecke) !== auf) { const Q = P.slice(von, i + 1); t.straenge.push([strang(Q, !auf, true), strang(Q, !auf, false)]); von = i; }
     }
-    const b = new Form(); for (const t of this.teile.values()) if (t.bruecken) b.form(t.bruecken, 0, 0, 0);
-    this.brueckenNetz.geometry.dispose(); this.brueckenNetz.geometry = b.geometrie(); this.brueckenNetz.visible = b.p.length > 0;
-    // Schwellen und Schienenstöße aller Kanten; vor Weichen teilen sich zwei Gleise lange Schwellen.
-    this.lagen = []; this.stoesse = [];
-    const M = new THREE.Matrix4(), q = new THREE.Quaternion(), Y = new THREE.Vector3(0, 1, 0), P = new THREE.Vector3(), Z = new THREE.Vector3(1, 1, 1);
-    const lage = (o, dv, sz) => { q.setFromAxisAngle(Y, -Math.atan2(o.tz, o.tx)); P.set(o.x - o.tz * dv, o.y, o.z + o.tx * dv); Z.set(1, 1, sz); return M.compose(P, q, Z).toArray(); };
+    for (const [was, bau] of [['bruecke', l => bruecke(l, this.welt)], ['tunnel', roehre]]) {
+      let l = []; const ab = () => { if (l.length > 2) { t.bauten ??= new Form(); t.bauten.form(bau(l), 0, 0, 0); } l = []; };
+      for (const p of e.punkte) if (p[was]) l.push(p); else ab();
+      ab();
+    }
+  }
+  feldBauen(f, netz) {
+    f.alt = false; const L = [...f.teile]; for (const t of L) this.form(t);
+    for (const m of [f.fein, f.grob, f.bau]) if (m) { this.gruppe.remove(m); m.geometry.dispose(); if (m.isInstancedMesh) m.dispose(); }
+    f.fein = f.grob = f.bau = null; f.lagen = []; f.stoesse = [];
+    if (!L.length) return;
+    const S = L.flatMap(t => t.straenge), fein = f.fein = new THREE.Mesh(vereinen(S.map(s => s[0])), stoff), grob = f.grob = new THREE.InstancedMesh(vereinen(S.map(s => s[1])), stoff, 1); fein.receiveShadow = grob.receiveShadow = true; fein.layers.set(1);
+    grob.setMatrixAt(0, new THREE.Matrix4()); let nah = false;
+    f.stelle = v => { nah = v; fein.visible = v; grob.count = v ? 0 : 1; }; f.stelle(false); grob.spiegeln = { an: () => { grob.count = 1; }, aus: () => { grob.count = nah ? 0 : 1; } };
+    vertreter.add(grob); grob.addEventListener('dispose', () => vertreter.delete(grob));
+    fein.geometry.computeBoundingSphere(); f.kugel = fein.geometry.boundingSphere; grob.boundingSphere = f.kugel; this.gruppe.add(fein, grob);
+    if (L.some(t => t.bauten)) { const b = new Form(); for (const t of L) if (t.bauten) b.form(t.bauten, 0, 0, 0); f.bau = new THREE.Mesh(b.geometrie(), stoff); f.bau.castShadow = f.bau.receiveShadow = true; this.gruppe.add(f.bau); }
+    // Schwellen und Schienenstöße; vor Weichen teilen sich zwei Gleise lange Schwellen.
     const partner = (e, o) => { const l = netz.knoten.get(o.n).seiten[o.s]; return l.length === 2 ? netz.kanten.get(l[0] === e.id ? l[1] : l[0]) : null; };
-    for (const e of netz.kanten.values()) {
+    for (const { e } of L) {
       const n = Math.max(2, Math.round(e.laenge / ABSTAND)), A = partner(e, e.a), B = partner(e, e.b);
       for (let k = 0; k < n; k++) {
         const s = (k + 0.5) * e.laenge / n, o = netz.ort(e, s); let dv = 0, sz = 1, aus = false;
-        for (const [f, d, an] of [[A, s, e.a], [B, e.laenge - s, e.b]]) {
-          if (!f || d > 24 || d > f.laenge) continue;
-          const vorn = f.a.n === an.n && f.a.s === an.s, r = netz.ort(f, vorn ? d : f.laenge - d), a = -(r.x - o.x) * o.tz + (r.z - o.z) * o.tx;
-          if (Math.abs(a) < 1.75) { if (e.id > f.id) aus = true; else { dv = a / 2; sz = 1 + Math.abs(a) / 1.95; } }
+        for (const [g, d, an] of [[A, s, e.a], [B, e.laenge - s, e.b]]) {
+          if (!g || d > 24 || d > g.laenge) continue;
+          const vorn = g.a.n === an.n && g.a.s === an.s, r = netz.ort(g, vorn ? d : g.laenge - d), a = -(r.x - o.x) * o.tz + (r.z - o.z) * o.tx;
+          if (Math.abs(a) < 1.75) { if (e.id > g.id) aus = true; else { dv = a / 2; sz = 1 + Math.abs(a) / 1.95; } }
         }
-        if (!aus) this.lagen.push(lage(o, dv, sz));
+        if (!aus) f.lagen.push(lage(o, dv, sz));
       }
-      const st = Math.max(1, Math.round(e.laenge / 8)); for (let k = 0; k < st; k++) { const o = netz.ort(e, k * e.laenge / st); for (const v of [-SPUR, SPUR]) this.stoesse.push(lage(o, v, 1)); }
+      const st = Math.max(1, Math.round(e.laenge / 8)); for (let k = 0; k < st; k++) { const o = netz.ort(e, k * e.laenge / st); for (const v of [-SPUR, SPUR]) f.stoesse.push(lage(o, v, 1)); }
     }
-    let b1 = 0, w1 = 0;
+  }
+  bauen(netz) {
+    this.schmutz = false;
+    for (const f of [...this.felder.values()]) if (f.alt) for (const t of f.teile) for (const o of [t.e.a, t.e.b]) for (const id of netz.knoten.get(o.n)?.seiten.flat() ?? []) { const q = this.teile.get(id); if (q && q.f !== f && !q.f.alt) q.f.neu = true; }
+    for (const [k, f] of this.felder) if (f.alt || f.neu) { f.neu = false; this.feldBauen(f, netz); if (!f.teile.size) this.felder.delete(k); }
+    let b1 = 0, w1 = 0, p1 = 0; this.loecher = [];
     for (const k of netz.knoten.values()) for (const s of [0, 1]) {
       const r = s ? -1 : 1, o = { x: k.x, y: k.y, z: k.z, tx: Math.cos(k.w) * r, tz: Math.sin(k.w) * r };
-      if (!k.seiten[s].length && b1 < 160) this.boecke.instanceMatrix.array.set(lage({ ...o, x: o.x + o.tx * 0.1, z: o.z + o.tz * 0.1 }, 0, 1), 16 * b1++);
-      if (k.seiten[s].length === 2 && w1 < 200) {
+      if (!k.seiten[s].length && b1 < 600) this.boecke.instanceMatrix.array.set(lage({ ...o, x: o.x + o.tx * 0.1, z: o.z + o.tz * 0.1 }, 0, 1), 16 * b1++);
+      if (k.seiten[s].length === 2 && w1 < 900) {
         // Der Hebel steht auf der Seite, zu der das abzweigende Gleis nicht führt.
         const m = k.seiten[s].reduce((a, id) => { const e = netz.kanten.get(id), v = e.a.n === k.id && e.a.s === s, p = netz.ort(e, v ? Math.min(12, e.laenge) : Math.max(0, e.laenge - 12)); return a - (p.x - o.x) * o.tz + (p.z - o.z) * o.tx; }, 0);
         this.weichen.instanceMatrix.array.set(lage({ ...o, x: o.x + o.tx * 1.2, z: o.z + o.tz * 1.2 }, m > 0 ? -1.75 : 1.75, 1), 16 * w1++);
       }
     }
-    this.boecke.count = b1; this.weichen.count = w1; this.boecke.visible = b1 > 0; this.weichen.visible = w1 > 0;
-    this.boecke.instanceMatrix.needsUpdate = this.weichen.instanceMatrix.needsUpdate = true;
+    // Portale an den Enden jedes Tunnels, außer dort, wo er im nächsten Gleisstück weitergeht
+    for (const e of netz.kanten.values()) for (const [v, n] of netz.laeufe(e.punkte, 'tunnel')) for (const [i, r] of [[v, 1], [n, -1]]) {
+      const rand = i === 0 ? e.a : i === e.punkte.length - 1 ? e.b : null;
+      if (rand && netz.knoten.get(rand.n).seiten[1 - rand.s].some(id => { const q = netz.kanten.get(id), P = q.punkte; return (q.a.n === rand.n && q.a.s === 1 - rand.s ? P[0] : P.at(-1)).tunnel; })) continue;
+      const p = e.punkte[i], o = { x: p.x, y: p.y, z: p.z, tx: p.tx * r, tz: p.tz * r };
+      if (p1 < 300) { this.portale.instanceMatrix.array.set(lage(o, 0, 1), 16 * p1++); this.loecher.push(o); }
+    }
+    for (const [m, n] of [[this.boecke, b1], [this.weichen, w1], [this.portale, p1]]) { m.count = n; m.visible = n > 0; m.instanceMatrix.needsUpdate = true; }
   }
   aktuell(blick, netz) {
     if (this.schmutz) { this.bauen(netz); this.nr = -1; }
     if (this.nr === blick.nr) return;
-    this.nr = blick.nr; const p = blick.p;
-    for (const f of this.felder) f.stelle(f.kugel.distanceToPoint(p) < this.weite * 0.9);
-    const R = this.weite ** 2, W = 420 ** 2; let a = 0, b = 0, c = 0;
+    this.nr = blick.nr; const p = blick.p, R = this.weite ** 2, W = 420 ** 2; let a = 0, b = 0, c = 0;
     const nah = this.nah.instanceMatrix.array, fern = this.fern.instanceMatrix.array, st = this.laschen.instanceMatrix.array;
-    for (const m of this.lagen) { const d = (m[12] - p.x) ** 2 + (m[13] - p.y) ** 2 + (m[14] - p.z) ** 2; if (d > W || !blick.sieht(m[12], m[13], m[14], 2)) continue; if (d < R && a < 700) nah.set(m, 16 * a++); else if (b < 9000) fern.set(m, 16 * b++); }
-    for (const m of this.stoesse) if ((m[12] - p.x) ** 2 + (m[13] - p.y) ** 2 + (m[14] - p.z) ** 2 < R * 0.5 && c < 400) st.set(m, 16 * c++);
+    for (const f of this.felder.values()) {
+      if (!f.kugel || !f.fein) continue;
+      const d0 = f.kugel.distanceToPoint(p), da = d0 < 1500; f.stelle(da && d0 < this.weite * 0.9); if (!da) f.grob.count = 0; if (f.bau) f.bau.visible = da;
+      if (d0 > 420 || !blick.sieht(f.kugel.center.x, f.kugel.center.y, f.kugel.center.z, f.kugel.radius)) continue;
+      for (const m of f.lagen) { const d = (m[12] - p.x) ** 2 + (m[13] - p.y) ** 2 + (m[14] - p.z) ** 2; if (d > W || !blick.sieht(m[12], m[13], m[14], 2)) continue; if (d < R && a < 700) nah.set(m, 16 * a++); else if (b < 9000) fern.set(m, 16 * b++); }
+      if (d0 < this.weite) for (const m of f.stoesse) if ((m[12] - p.x) ** 2 + (m[13] - p.y) ** 2 + (m[14] - p.z) ** 2 < R * 0.5 && c < 400) st.set(m, 16 * c++);
+    }
     for (const [m, n] of [[this.nah, a], [this.fern, b], [this.laschen, c]]) { m.count = n; m.visible = n > 0; m.instanceMatrix.clearUpdateRanges(); m.instanceMatrix.addUpdateRange(0, n * 16); m.instanceMatrix.needsUpdate = true; }
+    // Die nächsten Tunnelöffnungen schneidet der Geländeshader aus.
+    const l = this.loecher.length > 6 ? [...this.loecher].sort((q, r) => (q.x - p.x) ** 2 + (q.z - p.z) ** 2 - (r.x - p.x) ** 2 - (r.z - p.z) ** 2) : this.loecher;
+    for (let i = 0; i < 6; i++) { const o = l[i]; uni.loch.value[i].set(o?.x ?? 1e7, o?.y ?? 0, o?.z ?? 1e7); uni.lochRichtung.value[i].set(o?.tx ?? 1, o?.tz ?? 0); }
   }
 }
+const M = new THREE.Matrix4(), QU = new THREE.Quaternion(), OBEN = new THREE.Vector3(0, 1, 0), ORT = new THREE.Vector3(), GR = new THREE.Vector3();
+function lage(o, dv, sz) { QU.setFromAxisAngle(OBEN, -Math.atan2(o.tz, o.tx)); ORT.set(o.x - o.tz * dv, o.y, o.z + o.tx * dv); GR.set(1, 1, sz); return M.compose(ORT, QU, GR).toArray(); }

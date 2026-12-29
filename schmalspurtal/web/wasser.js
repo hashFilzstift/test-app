@@ -4,19 +4,21 @@ import { Reflector } from 'three/addons/objects/Reflector.js';
 import { LUFT, uni, ART, vertreter } from './stoffe.js';
 
 export class Wasser {
-  constructor(gruppe, welt, HALB, N) {
+  constructor(gruppe, welt) {
+    const N = this.N = 241; this.mitte = new THREE.Vector2(1e9, 0); this.schmutz = true;
     this.welt = welt; this.anteil = 0.5;
     const tiefe = this.tiefe = new THREE.DataTexture(new Float32Array(N * N), N, N, THREE.RedFormat, THREE.FloatType);
     const shader = {
       name: 'Wasser',
-      uniforms: { color: { value: null }, tDiffuse: { value: null }, textureMatrix: { value: null }, tTiefe: { value: null }, spiegel: { value: 1 }, halb: { value: HALB } },
+      uniforms: { color: { value: null }, tDiffuse: { value: null }, textureMatrix: { value: null }, tTiefe: { value: null }, spiegel: { value: 1 }, mitte: { value: this.mitte } },
       vertexShader: 'uniform mat4 textureMatrix; varying vec4 vUv4; varying vec3 vWelt; void main() { vUv4 = textureMatrix * vec4(position, 1.0); vec4 w = modelMatrix * vec4(position, 1.0); vWelt = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }',
       fragmentShader: /* glsl */`
 precision highp sampler2DArray;
-uniform sampler2D tDiffuse, tTiefe; uniform sampler2DArray tNorm; uniform float zeit, spiegel, halb; varying vec4 vUv4; varying vec3 vWelt;
+uniform sampler2D tDiffuse, tTiefe; uniform sampler2DArray tNorm; uniform float zeit, spiegel; uniform vec2 mitte; varying vec4 vUv4; varying vec3 vWelt;
 ${LUFT}
 float tiefe(vec2 p) { // bilinear, Fließkommatexturen lassen sich auf dem iPhone nicht filtern
-  vec2 g = (p + halb) / (halb * 2.0) * float(${N - 1}); ivec2 i = ivec2(clamp(floor(g), vec2(0.0), vec2(${N - 2}.0))); vec2 f = clamp(g - vec2(i), 0.0, 1.0);
+  vec2 g = (p - mitte) / 2.5 + ${(N - 1) / 2}.0; if (g.x < 0.0 || g.y < 0.0 || g.x > ${N - 1}.0 || g.y > ${N - 1}.0) return -2.5; // außerhalb des Fensters: tief, Land verdeckt es ohnehin
+  ivec2 i = ivec2(clamp(floor(g), vec2(0.0), vec2(${N - 2}.0))); vec2 f = clamp(g - vec2(i), 0.0, 1.0);
   return mix(mix(texelFetch(tTiefe, i, 0).r, texelFetch(tTiefe, i + ivec2(1, 0), 0).r, f.x), mix(texelFetch(tTiefe, i + ivec2(0, 1), 0).r, texelFetch(tTiefe, i + ivec2(1, 1), 0).r, f.x), f.y);
 }
 vec2 welle(vec2 p, float s) { return texture(tNorm, vec3(p, s)).xy * 2.0 - 1.0; }
@@ -41,23 +43,30 @@ void main() {
   #include <colorspace_fragment>
 }`,
     };
-    this.netz = new Reflector(new THREE.PlaneGeometry(HALB * 2, HALB * 2), { shader, textureWidth: 512, textureHeight: 512, clipBias: 0.02, multisample: 0 });
-    Object.assign(this.netz.material.uniforms, uni); this.netz.material.uniforms.tTiefe.value = tiefe; this.netz.material.transparent = true;
+    this.netz = new Reflector(new THREE.PlaneGeometry(6400, 6400), { shader, textureWidth: 512, textureHeight: 512, clipBias: 0.02, multisample: 0 });
+    Object.assign(this.netz.material.uniforms, uni); this.netz.material.uniforms.tTiefe.value = tiefe; this.netz.material.uniforms.mitte.value = this.mitte; this.netz.material.transparent = true;
     this.netz.rotation.x = -Math.PI / 2; this.netz.renderOrder = 2;
     gruppe.add(this.netz);
     // Spiegelbild nur zeichnen, wenn Wasser im Bild ist.
     const zeichnen = this.netz.onBeforeRender;
     this.netz.onBeforeRender = (r, s, k) => { if (this.an && k.isPerspectiveCamera && !this.innen) { this.innen = true; for (const v of vertreter) v.spiegeln.an(); zeichnen.call(this.netz, r, s, k); for (const v of vertreter) v.spiegeln.aus(); this.innen = false; } };
-    this.punkte = []; this.an = true;
+    this.an = true;
   }
-  hoehen(H, HALB, ZELLE, N) {
-    this.tiefe.image.data.set(H); this.tiefe.needsUpdate = true;
-    this.punkte = [];
-    for (let j = 3; j < N; j += 6) for (let i = 3; i < N; i += 6) if (H[j * N + i] < 0) this.punkte.push(new THREE.Vector3(-HALB + i * ZELLE, 0, -HALB + j * ZELLE));
-  }
-  aktuell(kamera, frustum) {
-    const k = new THREE.Sphere(new THREE.Vector3(), 12);
-    this.netz.visible = this.punkte.some(p => { k.center.copy(p); return p.distanceToSquared(kamera.position) < 250000 && frustum.intersectsSphere(k); });
+  /** Schiebt die Wasserfläche und das Fenster mit den Wassertiefen mit der Kamera mit. */
+  aktuell(kamera, blick) {
+    this.netz.visible = this.welt.nass;
+    if (!this.welt.nass) return;
+    const f = blick.f, h = Math.hypot(f.x, f.z) || 1, v = Math.min(200, 60 + kamera.position.y * 0.6), x = kamera.position.x + f.x / h * v, z = kamera.position.z + f.z / h * v;
+    if (!this.schmutz && Math.hypot(x - this.mitte.x, z - this.mitte.y) < 90) return;
+    if (this.schmutz && this.uhr && performance.now() - this.uhr < 120) return; // beim Formen des Geländes nicht jedes Bild
+    this.uhr = performance.now(); this.schmutz = false;
+    const N = this.N, H = (N - 1) / 2, i0 = Math.round(x / 2.5) - H, j0 = Math.round(z / 2.5) - H, D = this.tiefe.image.data, W = this.welt;
+    this.mitte.set((i0 + H) * 2.5, (j0 + H) * 2.5); this.netz.position.set(this.mitte.x, 0, this.mitte.y);
+    for (let b = Math.floor(j0 / 40); b * 40 < j0 + N; b++) for (let a = Math.floor(i0 / 40); a * 40 < i0 + N; a++) {
+      const F = W.feld(a, b).hoehen, von = Math.max(i0, a * 40), bis = Math.min(i0 + N, a * 40 + 40);
+      for (let j = Math.max(j0, b * 40); j < Math.min(j0 + N, b * 40 + 40); j++) { const q = (j - b * 40 + 1) * 43 - a * 40 + 1; D.set(F.subarray(q + von, q + bis), (j - j0) * N + von - i0); }
+    }
+    this.tiefe.needsUpdate = true;
   }
   groesse(b, h) { this.netz.getRenderTarget().setSize(Math.max(64, Math.round(b * this.anteil)), Math.max(64, Math.round(h * this.anteil))); }
   stufe(anteil) { this.an = anteil > 0; this.anteil = anteil || 0.1; this.netz.material.uniforms.spiegel.value = this.an ? 1 : 0; }
