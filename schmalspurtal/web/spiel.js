@@ -1,9 +1,13 @@
 // Spielablauf, Kamera, Eingabe und Anzeige.
 import * as THREE from 'three';
-import { Form, klemme, misch } from './form.js';
+import { Form, Blick, klemme, misch } from './form.js';
 import { Welt, GUETER, BETRIEBE } from './welt.js';
 import { Netz } from './gleis.js';
-import { Zug, LOKS, WAGEN } from './zug.js';
+import { Zug, Leitung, LOKS, WAGEN } from './zug.js';
+import { Flotte } from './modelle.js';
+import { Himmel } from './himmel.js';
+import { Rauch } from './rauch.js';
+import { texturenErzeugen, uni } from './stoffe.js';
 import { ton } from './ton.js';
 
 const $ = id => document.getElementById(id);
@@ -12,6 +16,14 @@ const SCHLUESSEL = 'schmalspurtal1';
 const nativ = window.webkit?.messageHandlers?.spiel;
 const melde = m => { try { nativ?.postMessage(m); } catch { /* läuft nicht in der App */ } };
 const icon = n => `<svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-${n}"/></svg>`;
+
+// Grafikstufen: Auflösung, Schattenkarte, Schattenweite, Spiegelung, Gras, Weite der feinen Bäume und Gleise
+const STUFEN = {
+  hoch: { name: 'Hoch', dpr: 2, schatten: 2048, spiegel: 0.5, gras: 6500, baum: 85, gleis: 70 },
+  mittel: { name: 'Mittel', dpr: 1.5, schatten: 1536, spiegel: 0.35, gras: 2500, baum: 55, gleis: 45 },
+  niedrig: { name: 'Niedrig', dpr: 1.15, schatten: 1024, spiegel: 0, gras: 0, baum: 26, gleis: 26 },
+};
+const REIHE = Object.keys(STUFEN);
 
 const AUFTRAEGE = [
   { text: 'Verbinde den Forst mit dem Sägewerk', geld: 4000, stand: s => s.netz.verbunden(s.welt.betriebe[0], s.welt.betriebe[1]) ? 1 : 0, ziel: 1 },
@@ -28,28 +40,26 @@ const AUFTRAEGE = [
 class Spiel {
   constructor() {
     this.renderer = new THREE.WebGLRenderer({ canvas: $('bild'), antialias: true, powerPreference: 'high-performance' });
-    this.renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2));
-    this.renderer.shadowMap.enabled = true;
+    const r = this.renderer;
+    r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFShadowMap;
+    r.toneMapping = THREE.ACESFilmicToneMapping; r.toneMappingExposure = 0.92;
+    r.info.autoReset = false;
+    texturenErzeugen();
     this.szene = new THREE.Scene();
-    this.szene.background = new THREE.Color('#b9dcee');
-    this.szene.fog = new THREE.Fog('#b9dcee', 260, 900);
-    this.auge = new THREE.PerspectiveCamera(46, 1, 0.5, 2200);
-    this.szene.add(new THREE.HemisphereLight('#dcefff', '#7d8a55', 1.7));
-    this.sonne = new THREE.DirectionalLight('#fff1d2', 2.7);
-    this.sonne.castShadow = true;
-    this.sonne.shadow.mapSize.set(2048, 2048);
-    this.sonne.shadow.bias = -0.0006; this.sonne.shadow.normalBias = 0.25;
-    this.szene.add(this.sonne, this.sonne.target);
-    this.wolkenBauen(); this.rauchBauen();
+    this.auge = new THREE.PerspectiveCamera(46, 1, 0.3, 3200);
+    this.auge.layers.enable(1); // Gras; fehlt im Spiegelbild
+    this.himmel = new Himmel(r, this.szene); this.rauch = new Rauch(this.szene); this.flotte = new Flotte(this.szene); this.leitung = new Leitung(this);
+    this.sicht = new THREE.Frustum(); this.blick = new Blick(); this.messung = { bilder: 0, zeit: 0, ruhe: 3 }; this.zeigeFps = false; this.stufe = 'hoch';
+    const g = this.gespeichert()?.grafik; if (g && STUFEN[g.stufe]) { this.stufe = g.stufe; this.zeigeFps = !!g.fps; }
     this.kam = { x: 0, z: 0, y: 6, weit: 150, dreh: 0.6, neig: 0.72, art: 'frei', off: 0 };
     this.laeuft = false; this.zeit = 1; this.modus = 'schau'; this.blatt = null;
     this.meldungen = new Map();
     this.weichenKn = []; this.enden = [];
     this.neueWelt((Math.random() * 1e9) | 0);
     this.eingabe(); this.knoepfe();
-    addEventListener('resize', () => this.groesse()); this.groesse();
+    addEventListener('resize', () => this.groesse()); this.grafik(this.stufe);
     let vor = performance.now();
-    const lauf = t => { const dt = Math.min(0.05, (t - vor) / 1000); vor = t; this.bild(dt); requestAnimationFrame(lauf); };
+    const lauf = t => { const echt = (t - vor) / 1000, dt = Math.min(0.05, echt); vor = t; this.messen(echt); this.bild(dt); requestAnimationFrame(lauf); };
     requestAnimationFrame(lauf);
     setInterval(() => this.sichern(), 8000);
     addEventListener('pagehide', () => this.sichern());
@@ -59,14 +69,14 @@ class Spiel {
 
   // ---------- Spielstand ----------
   neueWelt(seed) {
-    this.zuege?.forEach(z => z.weg_());
-    for (const g of [this.welt?.gruppe, this.netz?.gruppe]) if (g) { this.szene.remove(g); g.traverse(o => o.geometry?.dispose()); }
+    this.welt?.wasser.netz.dispose();
+    for (const g of [this.welt?.gruppe, this.netz?.gruppe]) if (g) { this.szene.remove(g); g.traverse(o => { o.geometry?.dispose(); if (o.isInstancedMesh) o.dispose(); }); }
     this.welt = new Welt(seed, this.szene);
     this.netz = new Netz(this.welt, this.szene);
     for (const b of this.welt.betriebe) { this.netz.bahnhof(b); for (const g of Object.keys(BETRIEBE[b.art].gibt)) b.lager[g] = 20; }
     this.welt.anpassen(this.netz.kanten.values(), { x0: -300, x1: 300, z0: -300, z1: 300 });
     Object.assign(this, { zuege: [], zugNr: 1, geld: 45000, frei: false, auftrag: 0, stat: { holz: 0, bretter: 0, personen: 0, stein: 0, kohle: 0, umsatz: 0 }, bau: null, weg: null });
-    this.schilder();
+    this.schilder(); if (this.breite) this.grafik(this.stufe);
     const a = this.welt.betriebe[0], b = this.welt.betriebe[1];
     Object.assign(this.kam, { x: (a.x + b.x) / 2, z: (a.z + b.z) / 2, art: 'frei', weit: 190, neig: 0.4, dreh: Math.atan2(b.x - a.x, b.z - a.z) + 0.35 });
   }
@@ -76,13 +86,14 @@ class Spiel {
   sichern() {
     if (!this.laeuft) return;
     const { x, z, weit, dreh, neig } = this.kam;
-    const d = JSON.stringify({ v: 1, seed: this.welt.seed, frei: this.frei, geld: this.geld, auftrag: this.auftrag, stat: this.stat, zugNr: this.zugNr, lager: this.welt.betriebe.map(b => b.lager), netz: this.netz.sichern(), zuege: this.zuege.map(z => z.sichern()), kam: { x, z, weit, dreh, neig } });
+    const d = JSON.stringify({ v: 1, seed: this.welt.seed, frei: this.frei, geld: this.geld, auftrag: this.auftrag, stat: this.stat, zugNr: this.zugNr, lager: this.welt.betriebe.map(b => b.lager), netz: this.netz.sichern(), zuege: this.zuege.map(z => z.sichern()), kam: { x, z, weit, dreh, neig }, grafik: { stufe: this.stufe, fps: this.zeigeFps }, ...(this.alt ? { alt: this.alt } : {}) });
     window.GESPEICHERT = nativ ? d : undefined;
     try { localStorage.setItem(SCHLUESSEL, d); } catch { /* Speicher gesperrt */ }
     melde({ typ: 'sichern', daten: d });
   }
   laden(d) {
-    this.neueWelt(d.seed);
+    if (d.v !== 1) throw new Error('Unbekannte Version des Spielstands: ' + d.v);
+    this.neueWelt(d.seed); this.alt = d.alt;
     Object.assign(this, { frei: d.frei, geld: d.geld, auftrag: d.auftrag, stat: d.stat, zugNr: d.zugNr });
     d.lager.forEach((l, i) => { this.welt.betriebe[i].lager = l; });
     this.netz.laden(d.netz);
@@ -94,7 +105,7 @@ class Spiel {
     this.laeuft = true;
     document.body.classList.add('laeuft');
     this.kam.neig = Math.max(this.kam.neig, 0.75);
-    this.setzeModus('schau'); this.kopf(); this.sichern();
+    this.setzeModus('schau'); this.kopf(); this.auftragPruefen(); this.sichern();
     melde({ typ: 'tippen' });
   }
 
@@ -131,8 +142,32 @@ class Spiel {
   // ---------- Bild ----------
   groesse() {
     const b = innerWidth, h = innerHeight;
-    this.renderer.setSize(b, h, false);
+    this.breite = b; this.hoehe = h;
+    this.renderer.setPixelRatio(Math.min(devicePixelRatio || 1, STUFEN[this.stufe].dpr)); this.renderer.setSize(b, h, false);
     this.auge.aspect = b / h; this.auge.clearViewOffset(); this.auge.fov = b < h ? 56 : 44; this.auge.updateProjectionMatrix();
+    const v = this.renderer.getDrawingBufferSize(new THREE.Vector2()); this.welt.wasser.groesse(v.x, v.y);
+  }
+  grafik(name) {
+    const q = STUFEN[name], s = this.himmel.licht.shadow; this.stufe = name;
+    if (s.mapSize.x !== q.schatten) { s.mapSize.set(q.schatten, q.schatten); s.map?.dispose(); s.map = null; }
+    this.welt.wasser.stufe(q.spiegel);
+    Object.assign(this.welt.natur, { nahWeite: q.baum, grasZahl: q.gras }); this.welt.natur.ort.x = this.welt.natur.grasOrt.x = 1e9;
+    this.netz.oberbau.weite = q.gleis; this.netz.oberbau.nr = -1;
+    this.messung.ruhe = 3; this.groesse();
+  }
+  /** Misst die Bilder je Sekunde und schaltet bei dauerhaft unter 45 eine Stufe herunter. */
+  messen(dt) {
+    const m = this.messung;
+    if (dt > 0.5 || document.hidden) { m.ruhe = 2; m.bilder = m.zeit = 0; m.lahm = 0; return; } // App war im Hintergrund
+    m.bilder++; m.zeit += dt;
+    if (m.zeit < 1) return;
+    const fps = m.bilder / m.zeit; m.bilder = m.zeit = 0; this.fps = fps;
+    $('fps').hidden = !this.zeigeFps || !this.laeuft;
+    if (this.zeigeFps) $('fps').textContent = `${Math.round(fps)} FPS, ${STUFEN[this.stufe].name}, ${this.info?.aufrufe ?? 0} Aufrufe, ${((this.info?.dreiecke ?? 0) / 1e6).toLocaleString('de-DE', { maximumFractionDigits: 2 })} Mio. Dreiecke`;
+    if (m.ruhe > 0) { m.ruhe--; m.lahm = 0; return; }
+    m.lahm = fps < 45 && this.laeuft ? (m.lahm ?? 0) + 1 : 0;
+    const i = REIHE.indexOf(this.stufe);
+    if (m.lahm >= 5 && !this.stufeFest && i < REIHE.length - 1) { m.lahm = 0; this.grafik(REIHE[i + 1]); this.melden(`Grafik auf „${STUFEN[this.stufe].name}“ gestellt, damit es flüssig läuft`, 'grafik', 3600); if (this.blatt === 'menue') this.menueBlatt(); }
   }
   bild(dt) {
     if (this.laeuft) {
@@ -140,19 +175,28 @@ class Spiel {
       this.uhr = (this.uhr ?? 0) + dt;
       if (this.uhr > 0.25) { this.uhr = 0; this.auftragPruefen(); this.blattAktuell(); }
     } else this.kam.dreh += dt * 0.05;
-    this.kameraStellen(dt); this.geraeusche(dt); this.rauchen(dt * this.zeit);
-    this.wolken.position.x = (this.wolken.position.x + dt * 2) % 300;
-    this.renderer.render(this.szene, this.auge);
+    this.kameraStellen(dt); this.geraeusche(dt); this.rauch.aktuell(dt * this.zeit);
+    this.zeichnen(dt);
     if (this.laeuft) this.ueberlagern();
+  }
+  zeichnen(dt) {
+    uni.zeit.value += dt;
+    const k = this.auge; k.updateMatrixWorld(); this.blick.neu(k);
+    this.flotte.beginn(); for (const z of this.zuege) this.flotte.zug(z, this.blick); this.flotte.ende();
+    this.sicht.setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(k.projectionMatrix, k.matrixWorldInverse));
+    this.netz.oberbau.aktuell(this.blick, this.netz); this.welt.aktuell(k); this.welt.natur.aktuell(this.blick, this.kam, k); this.welt.wasser.aktuell(k, this.sicht);
+    const r = this.renderer; r.info.reset(); r.render(this.szene, k);
+    this.info = { aufrufe: r.info.render.calls, dreiecke: r.info.render.triangles };
   }
   kameraStellen(dt) {
     const k = this.kam, z = this.gewaehlt;
     if (k.art !== 'frei' && !z) k.art = 'frei';
     if (k.art === 'stand') {
-      const o = z.netze[0], d = new THREE.Vector3(1, 0, 0).applyQuaternion(o.quaternion), q = new THREE.Vector3(-1.2, 2.6, 1.32).applyQuaternion(o.quaternion).add(o.position);
+      const o = z.netze[0], d = new THREE.Vector3(1, 0, 0).applyQuaternion(o.quaternion), q = new THREE.Vector3(...(z.art === 'dampf' ? [z.dir > 0 ? -1.86 : -1.4, 2.42, z.dir > 0 ? 0.75 : 0.42] : [z.dir > 0 ? -2.0 : -1.15, 2.4, 0.32])).applyQuaternion(o.quaternion).add(o.position);
       this.auge.position.copy(q);
       const w = Math.atan2(d.x, d.z) + k.off + (z.dir < 0 ? Math.PI : 0);
-      this.auge.lookAt(q.x + Math.sin(w) * 20, q.y - 1.6 + d.y * 20 * z.dir, q.z + Math.cos(w) * 20);
+      const n = (k.neig - 0.5) * 0.8; // hoch und runter schauen
+      this.auge.lookAt(q.x + Math.sin(w) * 20, q.y - n * 20 + d.y * 20 * z.dir, q.z + Math.cos(w) * 20);
       k.x = q.x; k.z = q.z; k.y = q.y;
     } else {
       if (k.art === 'folgen') {
@@ -175,48 +219,30 @@ class Spiel {
     this.versatz = misch(this.versatz ?? 0, ziel, Math.min(1, dt * 6)); this.versatzX = misch(this.versatzX ?? 0, quer, Math.min(1, dt * 6));
     this.auge.setViewOffset(innerWidth, innerHeight, this.versatzX, this.versatz, innerWidth, innerHeight);
     this.auge.updateMatrixWorld();
-    const r = k.art === 'stand' ? 70 : klemme(k.weit * 0.95, 45, 190), s = this.sonne.shadow.camera;
-    this.sonne.target.position.set(k.x, k.y, k.z);
-    this.sonne.position.set(k.x + 120, k.y + 190, k.z + 70);
-    if (Math.abs(s.right - r) > 4) { Object.assign(s, { left: -r, right: r, top: r, bottom: -r, near: 10, far: 520 }); s.updateProjectionMatrix(); }
-    this.szene.fog.near = 230 + k.weit * 0.8; this.szene.fog.far = 760 + k.weit * 1.5;
-  }
-  wolkenBauen() {
-    this.wolken = new THREE.Group();
-    for (let i = 0; i < 9; i++) {
-      const f = new Form();
-      for (let j = 0; j < 4; j++) f.koerper(new THREE.IcosahedronGeometry(9 + ((i * 5 + j * 3) % 6), 1), j * 11 - 16, (j % 2) * 3, (j * 7) % 8, '#ffffff');
-      const m = f.netz(false); m.receiveShadow = false;
-      m.position.set(((i * 197) % 900) - 600, 150 + (i % 3) * 22, ((i * 331) % 900) - 450); m.scale.y = 0.45;
-      this.wolken.add(m);
-    }
-    this.szene.add(this.wolken);
-  }
-  rauchBauen() {
-    this.puffs = Array.from({ length: 90 }, () => ({ t: 9, x: 0, y: 0, z: 0, d: 1 }));
-    this.rauch = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(0.5, 1), new THREE.MeshLambertMaterial({ color: '#f1f1ee', transparent: true, opacity: 0.62, depthWrite: false }), 90);
-    this.rauch.frustumCulled = false; this.szene.add(this.rauch); this.puffNr = 0;
-  }
-  puff(p, dunkel = 1) { Object.assign(this.puffs[this.puffNr++ % 90], { t: 0, x: p.x, y: p.y, z: p.z, d: dunkel }); }
-  rauchen(dt) {
-    const m = new THREE.Matrix4();
-    this.puffs.forEach((p, i) => {
-      p.t += dt; const g = p.t < 2.4 ? p.d * (0.6 + p.t * 1.5) * Math.min(1, (2.4 - p.t) * 1.2) : 0.0001;
-      m.makeScale(g, g, g).setPosition(p.x + p.t * 0.8, p.y + p.t * 2.2, p.z + p.t * 0.3);
-      this.rauch.setMatrixAt(i, m);
-    });
-    this.rauch.instanceMatrix.needsUpdate = true;
+    // Nahe Schatten scharf: Je näher die Kamera, desto kürzer reicht die Schattenkarte.
+    const hochkant = this.hoehe > this.breite, innen = k.art === 'stand', nah = innen ? 0.12 : klemme(k.weit * 0.05, 0.3, 8), weit = innen ? 110 : klemme(k.weit * 2.1 + 30, 70, 460), fov = innen ? (hochkant ? 86 : 66) : hochkant ? 56 : 44;
+    if (Math.abs(this.auge.near - nah) > nah * 0.1 || this.auge.fov !== fov) { this.auge.near = nah; this.auge.fov = fov; this.auge.updateProjectionMatrix(); }
+    this.himmel.licht.shadow.camera.far = weit; this.welt.natur.schattenWeite = weit + 20;
+    this.himmel.netz.position.copy(this.auge.position);
   }
   geraeusche(dt) {
     let diesel = 0, tempo = 0;
     for (const z of this.zuege ?? []) {
-      const l = z.netze[0], nah = klemme(1 - l.position.distanceTo(this.auge.position) / 260, 0, 1) ** 2;
-      const schlot = () => l.userData.schlot.clone().applyMatrix4(l.matrixWorld);
+      const nah = klemme(1 - z.netze[0].position.distanceTo(this.auge.position) / 260, 0, 1) ** 2, V = Math.abs(z.v), L = z.last;
+      const fahrt = new THREE.Vector3(z.v * 0.55, 0, 0).applyQuaternion(z.netze[0].quaternion), stoss = o => this.rauch.puff(z.anLok(z.schlot), { x: fahrt.x, y: 1.6 + L * 3.4, z: fahrt.z }, o);
+      z.dampf += dt * this.zeit;
       if (z.art === 'dampf') {
-        z.dampf += dt;
-        if (z.weit > 1.5) { z.weit = 0; this.puff(schlot()); if (this.zeit < 4) ton.stoss(300 + Math.abs(z.v) * 22, 0.13, nah * 0.5, 0.9); }
-        else if (z.dampf > 1.3 && !z.v) { z.dampf = 0; this.puff(schlot(), 0.5); }
-      } else { if (nah > diesel) { diesel = nah; tempo = Math.abs(z.v); } if (z.weit > 5) { z.weit = 0; this.puff(schlot(), 0.35); } }
+        if (V > 0.1 && z.weit > 0.74) { // vier Auspuffschläge je Umdrehung
+          z.weit = 0;
+          stoss({ gr: 0.22 + L * 0.12, wachs: 0.75 + L * 0.95, dunkel: 0.12 + L * 0.62, dicht: 0.3 + L * 0.5, ende: 1.5 + L * 2.1 });
+          z.schlag = !z.schlag; if (z.schlag && this.zeit < 4) ton.stoss(300 + V * 22, 0.13, nah * (0.22 + L * 0.5), 0.9);
+        } else if (V <= 0.1 && z.dampf > 0.55) { z.dampf = 0; stoss({ gr: 0.14, wachs: 0.42, dunkel: 0.05, dicht: 0.2, ende: 2.2 }); }
+        // Zischen der Zylinderhähne beim Anfahren
+        if (V > 0.05 && V < 2.2 && L > 0.3 && z.dampf > 0.09) { z.dampf = 0; const q = z.zisch = -(z.zisch ?? 1); this.rauch.puff(z.anLok(new THREE.Vector3(2.7, 0.5, q * 0.85)), { x: fahrt.x, y: 0.3, z: fahrt.z }, { gr: 0.12, wachs: 0.9, dicht: 0.34, ende: 1.3 }); }
+      } else {
+        if (nah > diesel) { diesel = nah; tempo = V; }
+        if (z.dampf > 0.13 - L * 0.06) { z.dampf = 0; stoss({ gr: 0.07 + L * 0.05, wachs: 0.35 + L * 0.5, dunkel: 0.55 + L * 0.45, dicht: 0.07 + L * 0.34, ende: 0.9 + L }); }
+      }
     }
     ton.diesel(this.laeuft ? diesel : 0, tempo);
   }
@@ -292,7 +318,7 @@ class Spiel {
       } else if (z.size === 2) {
         const q = [...z.entries()].find(([i]) => i !== e.pointerId)[1];
         const v = { x: p.x - q.x, y: p.y - q.y }, n = { x: e.clientX - q.x, y: e.clientY - q.y };
-        k.weit = klemme(k.weit * Math.hypot(v.x, v.y) / Math.max(20, Math.hypot(n.x, n.y)), 14, 330);
+        k.weit = klemme(k.weit * Math.hypot(v.x, v.y) / Math.max(20, Math.hypot(n.x, n.y)), 7, 330);
         let w = Math.atan2(n.y, n.x) - Math.atan2(v.y, v.x); if (w > Math.PI) w -= 2 * Math.PI; if (w < -Math.PI) w += 2 * Math.PI;
         k[k.art === 'frei' ? 'dreh' : 'off'] += w;
         k.neig = klemme(k.neig + dy * 0.0025, 0.12, 1.45);
@@ -302,7 +328,7 @@ class Spiel {
     const hoch = e => { const war = z.delete(e.pointerId); if (war && !z.size && bewegt < 9 && e.type === 'pointerup' && tasten === 0) this.tippen(e, stelle(e)); };
     f.addEventListener('pointerup', hoch); f.addEventListener('pointercancel', hoch);
     f.addEventListener('contextmenu', e => e.preventDefault());
-    f.addEventListener('wheel', e => { e.preventDefault(); this.kam.weit = klemme(this.kam.weit * Math.exp(e.deltaY * 0.0012), 14, 330); }, { passive: false });
+    f.addEventListener('wheel', e => { e.preventDefault(); this.kam.weit = klemme(this.kam.weit * Math.exp(e.deltaY * 0.0012), 7, 330); }, { passive: false });
     document.addEventListener('gesturestart', e => e.preventDefault());
     // Endpunkt ziehen
     const g = $('nach');
@@ -354,7 +380,7 @@ class Spiel {
       const c = P[i].bruecke ? '#ffb020' : farbe, a = P[i], b = P[i + 1];
       f.viereck(q(a, -1.3, 0.35), q(a, 1.3, 0.35), q(b, 1.3, 0.35), q(b, -1.3, 0.35), farbe === '#e2231a' ? farbe : c);
     }
-    this.geist = new THREE.Mesh(f.geometrie(), new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.82, side: THREE.DoubleSide, depthTest: false }));
+    this.geist = new THREE.Mesh(f.geometrie(), new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.82, side: THREE.DoubleSide, depthTest: false, toneMapped: false }));
     this.geist.renderOrder = 5;
     this.szene.add(this.geist);
   }
@@ -446,8 +472,11 @@ class Spiel {
   }
   zeigeMenue() {
     if (this.modus !== 'schau') this.setzeModus('schau');
-    this.zeigen('menue', this.kopfzeile('Pause', 'Das Spiel speichert von selbst') + `<h3>So geht es</h3><ol class="hilfe"><li><b>Gleis:</b> offenes Ende antippen, Ziel antippen, Punkt zurechtziehen, „Bauen“.</li><li><b>Weiche:</b> Starte ein neues Gleis mitten auf einem alten. Der blaue Pfeil stellt sie um.</li><li><b>Brücke:</b> entsteht über Wasser und Tälern von selbst. Mit den Höhenpfeilen kommst du über andere Gleise.</li><li><b>Kamera:</b> ein Finger schiebt, zwei Finger zoomen, drehen und kippen.</li></ol><div class="reihe"><button data-t="titel">Zum Titelbild</button></div>`);
+    this.menueBlatt();
     this.pause = this.zeit; this.zeit = 0;
+  }
+  menueBlatt() {
+    this.zeigen('menue', this.kopfzeile('Pause', 'Das Spiel speichert von selbst') + `<h3>Grafik</h3><div class="wahl drei">${REIHE.map(n => `<button data-t="grafik" data-w="${n}" aria-pressed="${n === this.stufe}">${STUFEN[n].name}</button>`).join('')}</div><div class="reihe"><button data-t="fps" aria-pressed="${this.zeigeFps}">Bildrate einblenden</button></div><h3>So geht es</h3><ol class="hilfe"><li><b>Gleis:</b> offenes Ende antippen, Ziel antippen, Punkt zurechtziehen, „Bauen“.</li><li><b>Weiche:</b> Starte ein neues Gleis mitten auf einem alten. Der blaue Pfeil stellt sie um.</li><li><b>Brücke:</b> entsteht über Wasser und Tälern von selbst. Mit den Höhenpfeilen kommst du über andere Gleise.</li><li><b>Kamera:</b> ein Finger schiebt, zwei Finger zoomen, drehen und kippen.</li></ol><div class="reihe"><button data-t="titel">Zum Titelbild</button></div>`);
   }
   blattAktuell() {
     if (this.blatt === 'betrieb') document.querySelectorAll('[data-lager]').forEach(e => { if (e.dataset.lager) e.textContent = Math.floor(this.betrieb.lager[e.dataset.lager] ?? 0); });
@@ -469,10 +498,14 @@ class Spiel {
     const neu = (frei, k) => {
       // Ein vorhandener Spielstand wird erst nach Rückfrage ersetzt.
       if (!$('weiter').hidden && !k.dataset.sicher) { const t = k.textContent; k.dataset.sicher = 1; k.textContent = 'Alten Spielstand ersetzen?'; setTimeout(() => { delete k.dataset.sicher; k.textContent = t; }, 3500); return; }
+      $('hinweis').hidden = true;
       if (this.zuege.length || this.netz.kanten.size > 36) this.neueWelt((Math.random() * 1e9) | 0);
       this.frei = frei; this.starten(); this.melden(frei ? 'Bau, was du willst' : 'Viel Erfolg!');
     };
-    $('weiter').onclick = () => { const d = this.gespeichert(); if (d) { try { this.laden(d); } catch (e) { console.error(e); this.neueWelt(d.seed); this.melden('Der Spielstand war beschädigt'); } this.starten(); } };
+    $('weiter').onclick = () => { const d = this.gespeichert(); if (d) { try { this.laden(d); } catch (e) {
+      // Nie überschreiben: Der alte Stand wandert unverändert in jeden neuen Spielstand mit.
+      console.warn(e); this.alt = d; this.neueWelt((Math.random() * 1e9) | 0); $('weiter').hidden = true; $('hinweis').hidden = false; return;
+    } this.starten(); } };
     $('neu').onclick = e => neu(false, e.currentTarget); $('neu-frei').onclick = e => neu(true, e.currentTarget);
     $('tal').onclick = () => { const k = this.kam.dreh; this.neueWelt((Math.random() * 1e9) | 0); this.kam.dreh = k; };
     document.querySelectorAll('#modi button').forEach(b => { b.onclick = () => { ton.klick(); if (b.dataset.m === 'liste') this.zeigeListe(); else this.setzeModus(b.dataset.m === this.modus ? 'schau' : b.dataset.m); }; });
@@ -487,10 +520,12 @@ class Spiel {
     $('blatt').addEventListener('click', e => {
       const k = e.target.closest('[data-t]'); if (!k) return;
       const w = k.dataset.w, z = this.gewaehlt, q = this.kauf;
-      if (this.blatt === 'menue' && this.pause !== undefined) { this.zeit = this.pause; this.pause = undefined; }
+      if (this.blatt === 'menue' && this.pause !== undefined && !['grafik', 'fps'].includes(k.dataset.t)) { this.zeit = this.pause; this.pause = undefined; }
       ton.klick();
       ({
         zu: () => this.schliessen(),
+        grafik: () => { this.grafik(w); this.menueBlatt(); this.sichern(); },
+        fps: () => { this.zeigeFps = !this.zeigeFps; $('fps').hidden = !this.zeigeFps; this.menueBlatt(); this.sichern(); },
         titel: () => { this.sichern(); this.schliessen(); this.laeuft = false; document.body.classList.remove('laeuft'); $('weiter').hidden = false; },
         lok: () => { q.lok = w; this.betriebBlatt(); },
         mehr: () => { if (q.wagen.length >= 5) return this.melden('Mehr als fünf Wagen passen nicht an den Bahnsteig'); q.wagen.push(w); this.betriebBlatt(); },
@@ -508,11 +543,11 @@ class Spiel {
         halt: () => { z.regler = 0; $('regler').value = 0; },
         richtung: () => { if (Math.abs(z.v) > 0.3) return this.melden('Erst anhalten'); z.dir = -z.dir; $('z-richtung').textContent = z.dir > 0 ? 'Vorwärts' : 'Rückwärts'; },
         weiche: () => { const f = z.naechsteWeiche(); if (f) { f.knoten.stellung[f.seite] = 1 - f.i; this.blattAktuell(); } },
-        pfeife: () => { ton.pfiff(z.art); this.puff(z.netze[0].userData.schlot.clone().applyMatrix4(z.netze[0].matrixWorld)); },
-        abwerfen: () => { if (z.v) return this.melden('Erst anhalten'); z.wagen.forEach((x, i) => { Object.assign(x, { menge: 0, gut: null, von: null }); z.ladungZeigen(i); }); this.melden('Ladung abgeworfen'); this.blattAktuell(); },
+        pfeife: () => { ton.pfiff(z.art); for (let i = 0; i < 5; i++) this.rauch.puff(z.anLok(z.art === 'dampf' ? new THREE.Vector3(-0.62, 2.85, 0.18) : z.schlot), { x: 0, y: 3 + i * 0.5, z: 0 }, { gr: 0.08, wachs: 0.8, dicht: 0.45, ende: 1.6 }); },
+        abwerfen: () => { if (z.v) return this.melden('Erst anhalten'); z.wagen.forEach(x => Object.assign(x, { menge: 0, gut: null, von: null })); this.melden('Ladung abgeworfen'); this.blattAktuell(); },
         folgen: () => { this.kam.art = this.kam.art === 'folgen' ? 'frei' : 'folgen'; this.kam.off = 0.5; this.kam.weit = Math.min(this.kam.weit, 48); this.zugBlatt(); },
         stand: () => { this.kam.art = this.kam.art === 'stand' ? 'folgen' : 'stand'; this.kam.off = 0; this.zugBlatt(); },
-        verkaufen: () => { if (!k.dataset.sicher) { k.dataset.sicher = 1; k.lastChild.textContent = 'Wirklich?'; return; } const p = (LOKS[z.art].preis + z.wagen.reduce((s, x) => s + WAGEN[x.art].preis, 0)) / 2; z.weg_(); this.zuege = this.zuege.filter(x => x !== z); if (!this.frei) this.geld += p; this.kopf(); this.schliessen(); this.melden('Zug verkauft'); this.sichern(); },
+        verkaufen: () => { if (!k.dataset.sicher) { k.dataset.sicher = 1; k.lastChild.textContent = 'Wirklich?'; return; } const p = (LOKS[z.art].preis + z.wagen.reduce((s, x) => s + WAGEN[x.art].preis, 0)) / 2; this.zuege = this.zuege.filter(x => x !== z); if (!this.frei) this.geld += p; this.kopf(); this.schliessen(); this.melden('Zug verkauft'); this.sichern(); },
         zug: () => this.zeigeZug(this.zuege.find(x => x.id == w)),
       })[k.dataset.t]?.();
     });

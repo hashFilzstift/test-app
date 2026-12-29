@@ -1,6 +1,8 @@
 // Gleisnetz: Knoten mit zwei Seiten, dazwischen Kurven. Zwei Gleise an einer Seite ergeben eine Weiche.
 import * as THREE from 'three';
-import { Form, klemme, misch } from './form.js';
+import { klemme, misch } from './form.js';
+import { Oberbau } from './oberbau.js';
+import { verbinden, hinfahren, umkehren } from './kurven.js';
 
 export const RADIUS = 17, STEIGUNG = 0.06, PREIS = 42, PREIS_BRUECKE = 135;
 const richtung = (n, seite) => { const s = seite ? -1 : 1; return { x: Math.cos(n.w) * s, z: Math.sin(n.w) * s }; };
@@ -13,7 +15,10 @@ export class Netz {
     this.nr = 1;
     this.gruppe = new THREE.Group();
     szene.add(this.gruppe);
+    this.oberbau = new Oberbau(this.gruppe, welt);
+    this.stand = 0; // zählt Änderungen am Gleisnetz
   }
+  ort(e, s) { return ort(e, s); }
 
   // ---------- Aufbau ----------
   knotenNeu(x, y, z, w, extra = {}) {
@@ -76,6 +81,7 @@ export class Netz {
     for (const e of this.kanten.values()) {
       if (e.box.x0 - r > x || e.box.x1 + r < x || e.box.z0 - r > z || e.box.z1 + r < z) continue;
       e.punkte.forEach((p, i) => {
+        if (i < 3 || i > e.punkte.length - 4) return; // sonst entstehen winzige Reststücke
         const q = Math.hypot(p.x - x, p.z - z);
         if (q < d) { d = q; best = { art: 'kante', id: e.id, i, s: p.s, x: p.x, y: p.y, z: p.z, fest: e.fest }; }
       });
@@ -95,45 +101,72 @@ export class Netz {
     }
     return null;
   }
+  /** Alle Wege zwischen zwei Punkten: zuerst ein weicher Bogen, dann Bögen und Geraden mit erlaubtem Halbmesser. */
+  wege(von, nach) {
+    const dx = nach.x - von.x, dz = nach.z - von.z, dist = Math.hypot(dx, dz), c = { x: dx / dist, z: dz / dist }, A = this.ansaetze(von), B = this.ansaetze(nach), l = [];
+    const spiegel = r => { const k = 2 * (r.x * c.x + r.z * c.z); return { x: k * c.x - r.x, z: k * c.z - r.z }; }, gegen = r => ({ x: -r.x, z: -r.z });
+    const lage = (o, r) => ({ x: o.x, z: o.z, w: Math.atan2(r.z, r.x) }), zweig = (o, a) => o.art === 'kante' || (o.art === 'knoten' && this.knoten.get(o.id).seiten[a.s].length) ? 14 : 0;
+    const bogen = (a, b, plus) => { // ein einziges Stück
+      const g = griffe(von, a.r, nach, b.r), t = abtasten({ ...von, y: 0 }, g.p1, g.p2, { ...nach, y: 0 });
+      l.push({ a, b, stuecke: [{ a: von, ...g, b: nach, laenge: t.laenge }], laenge: t.laenge, radius: t.radius, wert: t.laenge + Math.max(0, 40 - t.radius) * 0.35 + plus });
+    };
+    const dazu = (k, plus) => {
+      const e = k.stuecke, r0 = e[0].a.w, r1 = e.at(-1).b.w + Math.PI;
+      return { ...k, radius: k.R, wert: k.laenge + Math.max(0, 40 - k.R) * 0.5 + e.length * 1.5 + 3 + plus, r0: { x: Math.cos(r0), z: Math.sin(r0) }, r1: { x: Math.cos(r1), z: Math.sin(r1) } };
+    };
+    const RR = [60, 40, 28, 21, RADIUS + 0.3];
+    if (!A && !B) bogen({ r: c }, { r: gegen(c) }, 0);
+    else if (A && !B) for (const a of A) {
+      if (a.r.x * c.x + a.r.z * c.z > -0.1) bogen(a, { r: gegen(spiegel(a.r)) }, zweig(von, a));
+      for (const R of RR) for (const k of hinfahren(lage(von, a.r), nach, R)) { const w = dazu(k, zweig(von, a)); l.push({ ...w, a, b: { r: w.r1 } }); }
+    } else if (!A && B) for (const b of B) {
+      if (b.r.x * c.x + b.r.z * c.z < 0.1) bogen({ r: spiegel(gegen(b.r)) }, b, zweig(nach, b));
+      for (const R of RR) for (const k of hinfahren(lage(nach, b.r), von, R)) { const w = dazu(umkehren(k), zweig(nach, b)); l.push({ ...w, a: { r: w.r0 }, b }); }
+    } else for (const a of A) for (const b of B) {
+      const plus = zweig(von, a) + zweig(nach, b);
+      bogen(a, b, plus);
+      for (const R of RR) for (const k of verbinden(lage(von, a.r), lage(nach, gegen(b.r)), R)) l.push({ ...dazu(k, plus), a, b });
+    }
+    return l.filter(w => w.radius >= RADIUS - 0.1).sort((p, q) => p.wert - q.wert);
+  }
   planen(von, nach, hoch = 0) {
-    const dx = nach.x - von.x, dz = nach.z - von.z, dist = Math.hypot(dx, dz);
-    const plan = { von, nach, ok: false, kosten: 0, punkte: [] };
+    const dist = Math.hypot(nach.x - von.x, nach.z - von.z), plan = { von, nach, ok: false, kosten: 0, punkte: [] };
     if (dist < 7) return { ...plan, grund: 'Zu kurz' };
     if (von.art === 'kante' && nach.art === 'kante' && von.id === nach.id) return { ...plan, grund: 'Gleiches Gleis' };
-    const c = { x: dx / dist, z: dz / dist }, A = this.ansaetze(von), B = this.ansaetze(nach), wahl = [];
-    const spiegel = r => { const k = 2 * (r.x * c.x + r.z * c.z); return { x: k * c.x - r.x, z: k * c.z - r.z }; };
-    if (!A && !B) wahl.push([{ r: c }, { r: { x: -c.x, z: -c.z } }]);
-    else if (A && !B) for (const a of A) { const t = spiegel(a.r); if (a.r.x * c.x + a.r.z * c.z > -0.1) wahl.push([a, { r: { x: -t.x, z: -t.z } }]); }
-    else if (!A && B) for (const b of B) { const t = spiegel({ x: -b.r.x, z: -b.r.z }); if (-(b.r.x * c.x + b.r.z * c.z) > -0.1) wahl.push([{ r: t }, b]); }
-    else for (const a of A) for (const b of B) wahl.push([a, b]);
-    if (!wahl.length) return { ...plan, grund: 'Kurve zu eng' };
-    let best = null;
-    for (const [a, b] of wahl) {
-      const g = griffe(von, a.r, nach, b.r), t = abtasten({ ...von, y: 0 }, g.p1, g.p2, { ...nach, y: 0 });
-      const wert = t.laenge + Math.max(0, RADIUS - t.radius) * 60;
-      if (!best || wert < best.wert) best = { ...t, ...g, a, b, wert };
+    if ((von.art === 'kante' && von.fest) || (nach.art === 'kante' && nach.fest)) return { ...plan, grund: 'Im Bahnhof geht das nicht' };
+    const wege = this.wege(von, nach);
+    if (!wege.length) return { ...plan, grund: [von, nach].some(o => this.ansaetze(o)?.length === 0) ? 'Hier passt kein weiteres Gleis an' : 'Kurve zu eng' };
+    let erster = null;
+    for (const w of wege.slice(0, 26)) {
+      const p = this.pruefen({ ...plan, ...w }, hoch);
+      if (p.ok) return p;
+      erster ??= p;
     }
+    return erster;
+  }
+  /** Legt die Höhen eines Wegs fest, berechnet die Kosten und sucht Hindernisse. */
+  pruefen(plan, hoch) {
+    const { von, nach } = plan, P = plan.punkte = [];
+    let s0 = 0;
+    for (const [i, t] of plan.stuecke.entries()) { const q = abtasten({ ...t.a, y: 0 }, t.p1, t.p2, { ...t.b, y: 0 }); t.laenge = q.laenge; for (const p of q.punkte.slice(i ? 1 : 0)) { p.s += s0; P.push(p); } s0 += q.laenge; }
+    plan.laenge = s0;
     // Höhe: Anschluss an Gleise ist fest, freie Enden folgen dem Gelände bis zur größten Steigung.
-    const boden = o => Math.max(2.1, this.welt.hoehe(o.x, o.z) + 0.4);
-    const max = STEIGUNG * best.laenge;
+    const boden = o => Math.max(2.1, this.welt.hoehe(o.x, o.z) + 0.4), max = STEIGUNG * s0;
     let y0 = von.art === 'frei' ? boden(von) : von.y, y1 = nach.art === 'frei' ? boden(nach) + hoch : nach.y;
     if (nach.art === 'frei') y1 = klemme(y1, y0 - max, y0 + max);
     else if (von.art === 'frei') y0 = klemme(y0, y1 - max, y1 + max);
-    for (const p of best.punkte) p.y = misch(y0, y1, p.s / best.laenge);
-    this.brueckenPruefen(best.punkte);
-    Object.assign(plan, best, { y0, y1 });
-    const ds = best.laenge / (best.punkte.length - 1);
-    for (const p of best.punkte) {
+    for (const p of P) p.y = misch(y0, y1, p.s / s0);
+    this.brueckenPruefen(P);
+    const ds = s0 / (P.length - 1);
+    plan.kosten = 0;
+    for (const p of P) {
       const tief = Math.max(0, this.welt.hoehe(p.x, p.z) - p.y), auf = p.bruecke ? 0 : Math.max(0, p.y - this.welt.hoehe(p.x, p.z));
       plan.kosten += ds * (p.bruecke ? PREIS_BRUECKE : PREIS + tief * 9 + auf * 6);
     }
     plan.kosten = Math.round(plan.kosten / 10) * 10;
-    plan.steigung = (y1 - y0) / best.laenge;
-    plan.brueckeLang = best.punkte.filter(p => p.bruecke).length * ds;
-    if (best.radius < RADIUS) plan.grund = 'Kurve zu eng';
-    else if (Math.abs(plan.steigung) > STEIGUNG + 0.004) plan.grund = 'Zu steil';
-    else if ((von.art === 'kante' && von.fest) || (nach.art === 'kante' && nach.fest)) plan.grund = 'Im Bahnhof geht das nicht';
-    else plan.grund = this.hindernis(best.punkte, von, nach);
+    plan.steigung = (y1 - y0) / s0; plan.y0 = y0; plan.y1 = y1;
+    plan.brueckeLang = P.filter(p => p.bruecke).length * ds;
+    plan.grund = Math.abs(plan.steigung) > STEIGUNG + 0.004 ? 'Zu steil' : this.hindernis(P, von, nach);
     plan.ok = !plan.grund;
     return plan;
   }
@@ -142,10 +175,11 @@ export class Netz {
     if (o.art === 'frei') return k;
     let rand = [];
     if (o.art === 'kante') { k.add(o.id); const e = this.kanten.get(o.id); rand = [e.a.n, e.b.n]; } else rand = [o.id];
-    for (let tiefe = 0; tiefe < 3; tiefe++) {
-      const neu = [];
-      for (const id of rand) for (const e of this.knoten.get(id).seiten.flat()) if (!k.has(e)) { k.add(e); const q = this.kanten.get(e); neu.push(q.a.n, q.b.n); }
-      rand = neu;
+    // Alles, was über höchstens 60 Einheiten Gleis am Anschluss hängt
+    const weit = new Map(rand.map(id => [id, 0]));
+    while (rand.length) {
+      const id = rand.pop(), w = weit.get(id);
+      for (const e of this.knoten.get(id).seiten.flat()) { k.add(e); const q = this.kanten.get(e), n = q.a.n === id ? q.b.n : q.a.n, v = w + q.laenge; if (v < 60 && v < (weit.get(n) ?? 1e9)) { weit.set(n, v); rand.push(n); } }
     }
     return k;
   }
@@ -168,6 +202,7 @@ export class Netz {
       if (Math.max(Math.abs(p.x), Math.abs(p.z)) > 284) return 'Hier endet das Tal';
       if (this.welt.bebaut(p.x, p.z)) return 'Da steht ein Gebäude';
       if (k >= i && k <= j && nahe(p).length) return 'Zu dicht am anderen Gleis';
+      for (let q = k + 12; q < L; q += 2) if (Math.hypot(punkte[q].x - p.x, punkte[q].z - p.z) < 3.1) return 'Zu wenig Platz für die Kurve';
     }
     return '';
   }
@@ -182,10 +217,17 @@ export class Netz {
     };
     const [a, sa] = ende(plan.von, plan.a, plan.y0);
     const [b, sb] = ende(plan.nach, plan.b, plan.y1);
-    const e = this.kanteNeu(a, sa, b, sb, plan.p1, plan.p2);
-    this.welt.anpassen(this.kanten.values(), e.box);
-    this.zeichnen(e);
-    return { kante: e, ende: b };
+    // Zwischen den Stücken entstehen Knoten in Fahrtrichtung.
+    const neu = [], S = plan.stuecke; let n = a, sn = sa, s = 0;
+    for (const [i, t] of S.entries()) {
+      s += t.laenge;
+      const letzt = i === S.length - 1, m = letzt ? b : this.knotenNeu(t.b.x, misch(plan.y0, plan.y1, s / plan.laenge), t.b.z, t.b.w);
+      neu.push(this.kanteNeu(n, sn, m, letzt ? sb : 1, t.p1, t.p2)); n = m; sn = 0;
+    }
+    const box = neu.reduce((k, e) => ({ x0: Math.min(k.x0, e.box.x0), x1: Math.max(k.x1, e.box.x1), z0: Math.min(k.z0, e.box.z0), z1: Math.max(k.z1, e.box.z1) }), neu[0].box);
+    this.welt.anpassen(this.kanten.values(), box);
+    neu.forEach(e => this.zeichnen(e));
+    return { kanten: neu, ende: b };
   }
   teilen(id, i, geteilt) {
     const e = this.kanten.get(id), a = this.knoten.get(e.a.n), b = this.knoten.get(e.b.n), m = e.punkte[i];
@@ -209,8 +251,8 @@ export class Netz {
     return n;
   }
   entfernen(e) {
-    this.kanten.delete(e.id);
-    if (e.netz) { this.gruppe.remove(e.netz); e.netz.geometry.dispose(); }
+    this.kanten.delete(e.id); this.stand++;
+    this.oberbau.weg(e.id);
   }
   abreissen(id) {
     const e = this.kanten.get(id);
@@ -234,7 +276,7 @@ export class Netz {
     const k = this.kanten.get(l[i]);
     return { e: k.id, r: k.a.n === n.id && k.a.s === s ? 1 : -1, knoten: n, seite: s, i };
   }
-  weg(starts, ziele, frei) {
+  weg(starts, ziele, frei, freiKnoten = () => true) {
     // Dijkstra über (Kante, Fahrtrichtung).
     const best = new Map(), offen = [];
     const rein = (key, d, von, seg) => { if (!best.has(key) || best.get(key).d > d) { best.set(key, { d, von, seg, zu: false }); offen.push([d, key]); } };
@@ -250,6 +292,7 @@ export class Netz {
         return { start: l[0].start, weg: l.slice(1).map(({ e, r }) => ({ e, r })), laenge: d };
       }
       const e = this.kanten.get(b.seg.e), o = b.seg.r > 0 ? e.b : e.a, n = this.knoten.get(o.n);
+      if (!freiKnoten(n.id)) continue;
       for (const id of n.seiten[1 - o.s]) {
         if (!frei(id)) continue;
         const k = this.kanten.get(id);
@@ -272,46 +315,7 @@ export class Netz {
   }
 
   // ---------- Darstellung ----------
-  zeichnen(e) {
-    const f = new Form(), P = e.punkte, quer = (p, v, y) => [p.x - p.tz * v, p.y + y, p.z + p.tx * v];
-    const band = (p, q, v0, v1, y0, y1, farbe) => {
-      f.viereck(quer(p, v0, y1), quer(p, v1, y1), quer(q, v1, y1), quer(q, v0, y1), farbe);
-      f.viereck(quer(p, v0, y0), quer(p, v0, y1), quer(q, v0, y1), quer(q, v0, y0), farbe);
-      f.viereck(quer(p, v1, y1), quer(p, v1, y0), quer(q, v1, y0), quer(q, v1, y1), farbe);
-    };
-    const holz = ['#6d5038', '#75573d', '#644833'];
-    for (let i = 0; i < P.length - 1; i++) {
-      const p = P[i], q = P[i + 1];
-      if (p.bruecke && q.bruecke) { band(p, q, -1.5, 1.5, -0.7, -0.24, '#8b6a48'); band(p, q, -1.62, -1.45, -0.2, 0.75, '#7a5b3c'); band(p, q, 1.45, 1.62, -0.2, 0.75, '#7a5b3c'); }
-      else {
-        f.viereck(quer(p, -1.15, -0.2), quer(p, 1.15, -0.2), quer(q, 1.15, -0.2), quer(q, -1.15, -0.2), '#9b9184');
-        f.viereck(quer(p, -1.9, -0.6), quer(p, -1.15, -0.2), quer(q, -1.15, -0.2), quer(q, -1.9, -0.6), '#8b8276');
-        f.viereck(quer(p, 1.15, -0.2), quer(p, 1.9, -0.6), quer(q, 1.9, -0.6), quer(q, 1.15, -0.2), '#8b8276');
-      }
-      for (const v of [-0.52, 0.52]) band(p, q, v - 0.055, v + 0.055, -0.12, 0.03, '#70757c');
-      const c = 0.16, m = { x: (p.x + q.x) / 2, y: (p.y + q.y) / 2, z: (p.z + q.z) / 2, tx: p.tx, tz: p.tz };
-      const u = { ...m, x: m.x - p.tx * c, z: m.z - p.tz * c }, w = { ...m, x: m.x + p.tx * c, z: m.z + p.tz * c }, h = holz[i % 3];
-      f.viereck(quer(u, -0.95, -0.12), quer(u, 0.95, -0.12), quer(w, 0.95, -0.12), quer(w, -0.95, -0.12), h);
-      f.viereck(quer(u, -0.95, -0.24), quer(u, 0.95, -0.24), quer(u, 0.95, -0.12), quer(u, -0.95, -0.12), h);
-      f.viereck(quer(w, -0.95, -0.12), quer(w, 0.95, -0.12), quer(w, 0.95, -0.24), quer(w, -0.95, -0.24), h);
-    }
-    let letzter = -9;
-    P.forEach((p, i) => {
-      if (!p.bruecke || i - letzter < 7) return;
-      letzter = i;
-      const g = Math.min(this.welt.hoehe(p.x, p.z), p.y - 1) - 1, h = p.y - 0.7 - g, ry = -Math.atan2(p.tz, p.tx);
-      const bock = new Form();
-      for (const s of [-1, 1]) bock.koerper(new THREE.BoxGeometry(0.42, h, 0.42), 0, g + h / 2, s * (1.05 + h * 0.05), '#7d5c3c', -s * 0.1);
-      for (let y = 1.6; y < h - 0.6; y += 2.6) bock.box(0, g + y, 0, 0.3, 0.3, 2.5 + (h - y) * 0.2, '#8a6845');
-      bock.box(0, p.y - 1.05, 0, 0.55, 0.36, 3.3, '#6f5135').box(0, g, 0, 1.3, 1.25, 3.6 + h * 0.1, '#a29b8d');
-      const n = bock.p.length;
-      f.koerper(bock.geometrie(), p.x, 0, p.z, '#fff', 0, ry, 0);
-      for (let k = 0; k < n; k++) f.c[f.c.length - n + k] = bock.c[k];
-    });
-    if (e.netz) { this.gruppe.remove(e.netz); e.netz.geometry.dispose(); }
-    e.netz = f.netz();
-    this.gruppe.add(e.netz);
-  }
+  zeichnen(e) { this.stand++; this.oberbau.dazu(e); }
 
   sichern() {
     const r = v => Math.round(v * 1000) / 1000;
