@@ -19,7 +19,7 @@ const NACHLAUF = 10; // so weit hinter dem Zug bleibt das Gleis gesperrt
 export class Zug {
   constructor(spiel, d) {
     this.sp = spiel; this.netz = spiel.netz;
-    Object.assign(this, { id: d.id, name: d.name, art: d.art, farbe: d.farbe, wagen: d.wagen.map(w => ({ art: w.art, gut: w.gut ?? null, menge: w.menge ?? 0, von: w.von ?? null, ab: w.ab ?? w.von ?? null })), pfad: d.pfad, s: d.s, v: 0, regler: 0, dir: d.dir ?? 1, auto: !!d.auto, plan: d.plan ?? [], idx: d.idx ?? 0, weg: null, fahrt: 1, pause: 0, text: '', verdient: d.verdient ?? 0 });
+    Object.assign(this, { id: d.id, name: d.name, art: d.art, farbe: d.farbe, wagen: d.wagen.map(w => ({ art: w.art, gut: w.gut ?? null, menge: w.menge ?? 0, von: w.von ?? null, ab: w.ab ?? w.von ?? null })), pfad: d.pfad, s: d.s, v: 0, regler: 0, dir: d.dir ?? 1, auto: !!d.auto, plan: d.plan ?? [], idx: d.idx ?? 0, durch: !!d.durch, weg: null, fahrt: 1, pause: 0, text: '', verdient: d.verdient ?? 0 });
     this.lok = LOKS[this.art];
     this.hinten = VORN + this.wagen.length * TEILUNG;
     // Nur die Lagen der Fahrzeuge; gezeichnet werden alle Züge gemeinsam von der Flotte.
@@ -33,8 +33,8 @@ export class Zug {
     return new Zug(spiel, { id: nr, name: `Zug ${nr}`, art, farbe: nr - 1, wagen: wagen.map(a => ({ art: a })), pfad: [{ e: kante, r: 1 }], s: e.laenge / 2 + (h - VORN) / 2 });
   }
   sichern() {
-    const { id, name, art, farbe, pfad, s, dir, auto, plan, idx, verdient } = this;
-    return { id, name, art, farbe, pfad, s, dir, auto, plan, idx, verdient, wagen: this.wagen };
+    const { id, name, art, farbe, pfad, s, dir, auto, plan, idx, verdient, durch } = this;
+    return { id, name, art, farbe, pfad, s, dir, auto, plan, idx, verdient, ...(durch ? { durch } : {}), wagen: this.wagen };
   }
   laengeVon(p) { return this.netz.kanten.get(p.e).laenge; }
   get gesamt() { return this.pfad.reduce((a, p) => a + this.laengeVon(p), 0); }
@@ -104,15 +104,26 @@ export class Zug {
     const vorn = this.pfad.at(-1), hint = this.pfad[0], P = this.gesamt;
     const starts = [{ e: vorn.e, r: vorn.r, d: P - this.mitte, f: 1 }, { e: hint.e, r: -hint.r, d: this.mitte, f: -1 }];
     if (this.halt()?.id === ziel.id) { this.idx = (this.idx + 1) % this.plan.length; return; }
-    // Wer schon viel länger auf dasselbe Ziel wartet, darf zuerst; höchstens 45 s lang, damit nichts klemmt.
-    if ((this.nachsicht ?? 0) < 45 && this.sp.zuege.some(z => z !== this && z.auto && !z.weg && z.plan.length > 1 && z.plan[z.idx] === ziel.id && (z.wartet ?? 0) > (this.wartet ?? 0) + 15 && (z.nachsicht ?? 0) < 45)) { this.nachsicht = (this.nachsicht ?? 0) + 1.5; this.pause = 1.5; this.text = `Lässt vor ${ziel.ort} andere Züge vor`; return; }
     const kreuz = new Set(this.sp.zuege.filter(z => z !== this).flatMap(z => z.belegteKnoten()));
     const w = this.netz.weg(starts, new Set(ziel.gleise), id => !fremd.has(id), n => !kreuz.has(n));
     this.pause = 1.5;
-    if (!w) { this.text = this.netz.weg(starts, new Set(ziel.gleise), () => true) ? (this.sp.leitung.fest() ? `Zu viele Züge: kein freies Gleis in ${ziel.ort}` : `Wartet auf freie Strecke nach ${ziel.ort}`) : `Kein Gleis nach ${ziel.ort}`; return; }
+    if (!w) { const w2 = this.netz.weg(starts, new Set(ziel.gleise), () => true); this.wunschweg = w2 && { ziel: ziel.id, stand: this.netz.stand, kanten: new Set(w2.weg.map(p => p.e).filter(e => this.netz.kanten.get(e).halt === undefined)) }; this.text = w2 ? (this.sp.leitung.fest() ? `Zu viele Züge: kein freies Gleis in ${ziel.ort}` : `Wartet auf freie Strecke nach ${ziel.ort}`) : `Kein Gleis nach ${ziel.ort}`; if (w2 && this.wartet > 6) this.vorruecken(ziel, starts, fremd, kreuz); return; }
+    // Der Zug, der am längsten wartet, hat Vorrang: Neue Fahrten über seine Strecke halten sich eine Weile zurück.
+    const v = (this.nachsicht ?? 0) < 60 && this.sp.leitung.vorrang(this);
+    if (v && (v.wunschweg.ziel === ziel.id || w.weg.some(p => v.wunschweg.kanten.has(p.e))) && !this.belegt().some(e => v.wunschweg.kanten.has(e)) && this.halt()?.id !== v.wunschweg.ziel) { this.nachsicht = (this.nachsicht ?? 0) + 1.5; this.text = `Lässt ${v.name} vor`; return; }
     if (!this.sp.leitung.darf(this, ziel.id)) { this.text = `Lässt vor ${ziel.ort} andere Züge vor`; return; }
-    this.pause = 0; this.wartet = 0; this.nachsicht = 0;
+    this.pause = 0; this.wartet = 0; this.nachsicht = 0; this.wunschweg = null; this.zwischen = this.durch = false;
     this.fahrt = w.start.f; this.dir = w.start.f; this.weg = w.weg; this.ziel = ziel; this.zielKante = w.weg.at(-1)?.e; this.text = `Fährt nach ${ziel.ort}`;
+  }
+  /** Ist die ganze Strecke nicht frei, fährt der Zug bis zu einem freien Bahnhof unterwegs vor. */
+  vorruecken(ziel, starts, fremd, kreuz) {
+    const h = this.halt(), B = this.sp.welt.betriebe; if (!h) return;
+    for (const id of [...(this.sp.leitung.zwischen(h.id, ziel.id) ?? [])].reverse()) {
+      const b = B[id]; if (id === h.id || (b.laenge ?? 44) < this.hinten + VORN + 4) continue;
+      const w = this.netz.weg(starts, new Set(b.gleise), e => !fremd.has(e), n => !kreuz.has(n));
+      if (!w || !this.sp.leitung.darf(this, id, true)) continue;
+      this.pause = 0; this.fahrt = this.dir = w.start.f; this.weg = w.weg; this.ziel = b; this.zielKante = w.weg.at(-1)?.e; this.zwischen = true; this.text = `Fährt vor bis ${b.ort}`; return;
+    }
   }
   rest() {
     const w = this.weg.reduce((a, p) => a + this.laengeVon(p), 0), z = this.netz.kanten.get(this.zielKante).laenge / 2;
@@ -145,7 +156,7 @@ export class Zug {
     if (this.auto) {
       if (!this.weg) {
         // Erst wenn alles aus- und eingeladen ist, geht es weiter.
-        const h = this.v === 0 ? this.halt() : null, laedt = h ? this.umladen(dt, h) : false;
+        const h = this.v === 0 ? this.halt() : null, laedt = h && !this.durch ? this.umladen(dt, h) : false;
         if (h && laedt) this.text = laedt === 'aus' ? `Entlädt in ${h.ort}` : `Lädt in ${h.ort}`;
         this.pause -= dt; this.wartet = laedt ? 0 : (this.wartet ?? 0) + dt;
         if (!laedt && this.pause <= 0) { if (this.plan.length > 1) this.planen(); else this.text = 'Fahrplan braucht zwei Halte'; }
@@ -153,7 +164,7 @@ export class Zug {
       if (this.weg) {
         const r = this.rest();
         soll = Math.min(this.lok.tempo, Math.sqrt(Math.max(0, 2 * 2.2 * r)) + 0.12) * this.fahrt;
-        if (r < 0.2) { this.v = 0; soll = 0; this.weg = null; this.pause = 3; this.text = `Halt in ${this.ziel.ort}`; this.idx = (this.idx + 1) % this.plan.length; this.kuerzen(); }
+        if (r < 0.2) { this.v = 0; soll = 0; this.weg = null; if (this.zwischen) { this.pause = 1; this.durch = true; this.text = `Wartet in ${this.ziel.ort}`; } else { this.pause = 3; this.text = `Halt in ${this.ziel.ort}`; this.idx = (this.idx + 1) % this.plan.length; } this.zwischen = false; this.kuerzen(); }
       }
     } else {
       soll = this.regler * this.lok.tempo * this.dir;
@@ -254,10 +265,13 @@ export class Leitung {
       for (const neu of [true, false]) for (let i = 0; i < n; i++) {
         if (!plaene[i] || !(da & (1 << i)) !== neu) continue;
         const L = plaene[i].length, von = ort[i], alt = idx[i]; let j = alt % L; if (plaene[i][j] === von) j = (j + 1) % L;
-        const nach = plaene[i][j]; if (nach === von || B[nach].weg || voll(nach)) continue;
-        const u = von === null ? [] : this.zwischen(von, nach); if (!u || u.some(voll)) continue;
-        da |= 1 << i; if (da === alle) return;
-        ort[i] = nach; idx[i] = (j + 1) % L; suche(); ort[i] = von; idx[i] = alt;
+        const nach = plaene[i][j]; if (nach === von || B[nach].weg) continue;
+        const u = von === null ? [] : this.zwischen(von, nach); if (!u) continue;
+        let bis = von; for (const h of u) { if (h === von) continue; if (voll(h)) break; bis = h; }
+        const frei = bis === (u.filter(h => h !== von).at(-1) ?? von) && !voll(nach);
+        if (frei) { da |= 1 << i; if (da === alle) return; ort[i] = nach; idx[i] = (j + 1) % L; suche(); }
+        else if (bis !== von) { ort[i] = bis; idx[i] = j; suche(); }
+        ort[i] = von; idx[i] = alt;
         if (da === alle) return;
       }
     };
@@ -266,16 +280,21 @@ export class Leitung {
     return zahl;
   }
   lage() {
-    const Z = this.sp.zuege.slice(0, 20), ort = Z.map(z => z.weg ? z.ziel.id : z.halt()?.id ?? null), idx = Z.map(z => z.weg ? (z.idx + 1) % z.plan.length : z.idx);
+    const Z = this.sp.zuege.slice(0, 20), ort = Z.map(z => z.weg ? z.ziel.id : z.halt()?.id ?? null), idx = Z.map(z => z.weg && !z.zwischen ? (z.idx + 1) % z.plan.length : z.idx);
     return { Z, ort, idx, plaene: Z.map(z => z.auto && z.plan.length > 1 ? z.plan : null) };
   }
   /** Kann gar kein Zug mehr fahren? */
   fest() { const l = this.lage(); return !l.Z.some(z => z.weg) && this.beweglich(l.ort, l.idx, l.plaene) === 0; }
-  darf(zug, nach) {
+  /** Der am längsten wartende Zug, wenn er deutlich länger wartet als der fragende. */
+  vorrang(zug) {
+    let best = null; for (const z of this.sp.zuege) if (z !== zug && z.auto && !z.weg && z.wunschweg?.stand === z.netz.stand && (z.wartet ?? 0) > Math.max(25, (zug.wartet ?? 0) + 15) && (!best || z.wartet > best.wartet)) best = z;
+    return best;
+  }
+  darf(zug, nach, zwischen = false) {
     const { Z, ort, idx, plaene } = this.lage(), i = Z.indexOf(zug);
     if (i < 0) return true;
     const vorher = this.beweglich([...ort], idx, plaene);
-    ort[i] = nach; idx[i] = (idx[i] + 1) % zug.plan.length;
+    ort[i] = nach; if (!zwischen) idx[i] = (idx[i] + 1) % zug.plan.length;
     return this.beweglich(ort, idx, plaene) >= vorher;
   }
 }

@@ -704,7 +704,7 @@ class Spiel {
           const n = Zug.neu(this, q.lok, q.wagen, g); this.zuege.push(n); ton.pfiff(n.art); this.zeigeZug(n); this.sichern();
         },
         hand: () => { z.auto = false; z.weg = null; z.regler = 0; this.zugBlatt(); },
-        auto: () => { z.auto = true; z.weg = null; z.pause = 1; z.regler = 0; z.text = ''; this.zugBlatt(); },
+        auto: () => { z.auto = true; z.weg = null; z.durch = z.zwischen = false; z.pause = 1; z.regler = 0; z.text = ''; this.zugBlatt(); },
         plan: () => { if (z.plan.at(-1) !== +w && z.plan.length < 8) z.plan.push(+w); this.zugBlatt(); },
         leeren: () => { z.plan = []; z.idx = 0; z.weg = null; this.zugBlatt(); },
         halt: () => { z.regler = 0; $('regler').value = 0; },
