@@ -466,9 +466,14 @@ class Spiel {
     return q[f.i] < q[1 - f.i] ? 'links' : 'rechts';
   }
   knoepfe() {
-    const neu = frei => { this.frei = frei; this.starten(); this.melden(frei ? 'Bau, was du willst' : 'Viel Erfolg!'); };
+    const neu = (frei, k) => {
+      // Ein vorhandener Spielstand wird erst nach Rückfrage ersetzt.
+      if (!$('weiter').hidden && !k.dataset.sicher) { const t = k.textContent; k.dataset.sicher = 1; k.textContent = 'Alten Spielstand ersetzen?'; setTimeout(() => { delete k.dataset.sicher; k.textContent = t; }, 3500); return; }
+      if (this.zuege.length || this.netz.kanten.size > 36) this.neueWelt((Math.random() * 1e9) | 0);
+      this.frei = frei; this.starten(); this.melden(frei ? 'Bau, was du willst' : 'Viel Erfolg!');
+    };
     $('weiter').onclick = () => { const d = this.gespeichert(); if (d) { try { this.laden(d); } catch (e) { console.error(e); this.neueWelt(d.seed); this.melden('Der Spielstand war beschädigt'); } this.starten(); } };
-    $('neu').onclick = () => neu(false); $('neu-frei').onclick = () => neu(true);
+    $('neu').onclick = e => neu(false, e.currentTarget); $('neu-frei').onclick = e => neu(true, e.currentTarget);
     $('tal').onclick = () => { const k = this.kam.dreh; this.neueWelt((Math.random() * 1e9) | 0); this.kam.dreh = k; };
     document.querySelectorAll('#modi button').forEach(b => { b.onclick = () => { ton.klick(); if (b.dataset.m === 'liste') this.zeigeListe(); else this.setzeModus(b.dataset.m === this.modus ? 'schau' : b.dataset.m); }; });
     $('l-ja').onclick = () => this.bestaetigen();
