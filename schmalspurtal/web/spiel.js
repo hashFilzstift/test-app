@@ -210,12 +210,12 @@ class Spiel {
   groesse() {
     const b = innerWidth, h = innerHeight;
     this.breite = b; this.hoehe = h;
-    this.renderer.setPixelRatio(Math.min(devicePixelRatio || 1, STUFEN[this.stufe].dpr) * (this.feinheit ?? 1)); this.renderer.setSize(b, h, false);
+    this.renderer.setPixelRatio(Math.min(devicePixelRatio || 1, STUFEN[this.stufe].dpr)); this.renderer.setSize(b, h, false);
     this.auge.aspect = b / h; this.auge.clearViewOffset(); this.auge.fov = b < h ? 56 : 44; this.auge.updateProjectionMatrix();
     const v = this.renderer.getDrawingBufferSize(new THREE.Vector2()); this.welt.wasser.groesse(v.x, v.y);
   }
   grafik(name) {
-    const q = STUFEN[name], s = this.himmel.licht.shadow; this.stufe = name; this.feinheit = 1; stoffStufe(REIHE.indexOf(name));
+    const q = STUFEN[name], s = this.himmel.licht.shadow; this.stufe = name; stoffStufe(REIHE.indexOf(name));
     if (s.mapSize.x !== q.schatten) { s.mapSize.set(q.schatten, q.schatten); s.map?.dispose(); s.map = null; }
     this.welt.wasser.stufe(q.spiegel);
     Object.assign(this.welt.natur, { nahWeite: q.baum, grasZahl: q.gras, weite: q.wald }); uni.waldWeite.value = q.wald; this.welt.natur.ort.x = this.welt.natur.grasOrt.x = 1e9;
@@ -230,35 +230,23 @@ class Spiel {
     if (m.zeit < 1) return;
     const fps = m.bilder / m.zeit, ms = (m.rechnen ?? 0) / m.bilder; m.bilder = m.zeit = m.rechnen = 0; this.fps = fps;
     $('fps').hidden = !this.zeigeFps || !this.laeuft; document.body.classList.toggle('mess', !$('fps').hidden);
-    if (this.zeigeFps) $('fps').textContent = `${Math.round(fps)} FPS, ${STUFEN[this.stufe].name}, Rechnen ${ms.toFixed(1).replace('.', ',')} ms, Auflösung ${Math.round(this.feinheit * 100)} %, ${this.info?.aufrufe ?? 0} Aufrufe, ${((this.info?.dreiecke ?? 0) / 1e6).toLocaleString('de-DE', { maximumFractionDigits: 2 })} Mio. Dreiecke`;
+    if (this.zeigeFps) $('fps').textContent = `${Math.round(fps)} FPS, ${STUFEN[this.stufe].name}, Rechnen ${ms.toFixed(1).replace('.', ',')} ms, ${this.info?.aufrufe ?? 0} Aufrufe, ${((this.info?.dreiecke ?? 0) / 1e6).toLocaleString('de-DE', { maximumFractionDigits: 2 })} Mio. Dreiecke`;
     if (m.ruhe > 0) { m.ruhe--; m.lahm = 0; return; }
-    if (this.laeuft && !this.pruefung) this.aufloesung(fps, ms);
     m.lahm = fps < 45 && this.laeuft ? (m.lahm ?? 0) + 1 : 0;
     const i = REIHE.indexOf(this.stufe);
     if (m.lahm >= 5 && !this.stufeFest && i < REIHE.length - 1) { m.lahm = 0; this.grafik(REIHE[i + 1]); this.melden(`Grafik auf „${STUFEN[this.stufe].name}“ gestellt, damit es flüssig läuft`, 'grafik', 3600); if (this.blatt === 'menue') this.menueBlatt(); }
   }
-  /** Hält das Spiel flüssig: Ist der Grafikchip am Anschlag, sinkt die Auflösung etwas; ist Luft, steigt sie wieder. */
-  aufloesung(fps, ms) {
-    const m = this.messung, stelle = f => { m.davor = fps; this.feinheit = f; m.warte = 2; this.groesse(); };
-    if (m.warte > 0) { m.warte--; return; }
-    if (m.sperre > 0) m.sperre--;
-    if (m.davor && fps < m.davor + 1.5 && this.feinheit < 1) m.nutzlos = (m.nutzlos ?? 0) + 1; else if (m.davor) m.nutzlos = 0;
-    m.davor = 0;
-    if (m.nutzlos >= 2) { m.nutzlos = 0; m.sperre = 40; stelle(1); m.davor = 0; return; } // iPhone bremst selbst (Stromsparmodus, Hitze): Schärfe behalten
-    if (fps < 54 && ms < 13 && this.feinheit > 0.66 && !(m.sperre > 0)) { m.gut = 0; stelle(Math.max(0.65, this.feinheit * 0.88)); }
-    else if (fps > 58.5 && this.feinheit < 1) { m.gut = (m.gut ?? 0) + 1; if (m.gut > (m.zurueck ?? 8)) { m.gut = 0; m.zurueck = Math.min(60, (m.zurueck ?? 8) * 2); stelle(Math.min(1, this.feinheit * 1.09)); m.davor = 0; } } else m.gut = 0;
-  }
   /** Leistungstest: misst am Gerät, wie lange ein Bild ohne einzelne Teile braucht. */
   async leistungstest() {
     if (this.pruefung) return;
-    this.pruefung = true; const r = this.renderer, g = r.getContext(), px = new Uint8Array(4), N = this.welt.natur, S = this.stufe, zeile = [], gibFrei = () => new Promise(f => setTimeout(f, 30));
+    this.pruefung = true; const r = this.renderer, g = r.getContext(), px = new Uint8Array(4), N = this.welt.natur, S = this.stufe, zeile = []; let aufrufe = 0; const gibFrei = () => new Promise(f => setTimeout(f, 30));
     const baeume = [...Object.values(N.netze).flat().filter(Boolean), N.gras, N.blumen], boden = [...this.welt.kacheln.values()].map(t => t.netz), masken = new Map([...baeume, ...boden].map(m => [m, m.layers.mask]));
     const aus = l => { for (const m of l) m.layers.disableAll(); }, an = l => { for (const m of l) m.layers.mask = masken.get(m); };
     const messe = async name => {
       const bild = () => { r.shadowMap.needsUpdate = true; this.zeichnen(0.001); g.readPixels(0, 0, 1, 1, g.RGBA, g.UNSIGNED_BYTE, px); };
       const n = this.testBilder ?? 24;
       for (let i = 0; i < n / 4; i++) bild(); await gibFrei(); const a = performance.now(); for (let i = 0; i < n; i++) bild();
-      zeile.push([name, (performance.now() - a) / n]); await gibFrei();
+      zeile.push([name, (performance.now() - a) / n]); if (this.info.aufrufe) aufrufe = this.info.aufrufe; await gibFrei();
     };
     this.zeigen('menue', this.kopfzeile('Leistungstest', 'Läuft etwa 10 Sekunden, bitte nichts antippen')); await gibFrei();
     try {
@@ -266,10 +254,11 @@ class Spiel {
       this.grafik('niedrig'); aus(baeume); await messe('Niedrig ohne Pflanzen'); an(baeume);
       aus(boden); await messe('Niedrig ohne Gelände'); an(boden);
       r.shadowMap.enabled = false; await messe('Niedrig ohne Schatten'); r.shadowMap.enabled = true;
-      this.feinheit = 0.5; this.groesse(); await messe('Niedrig, halbe Auflösung');
+      // Leeres Bild: Was jetzt noch Zeit kostet, liegt nicht an der Grafik
+      const teile = this.szene.children.map(o => [o, o.visible]); for (const [o] of teile) o.visible = false; try { await messe('Leeres Bild'); } finally { for (const [o, v] of teile) o.visible = v; }
     } finally { an(baeume); an(boden); r.shadowMap.enabled = true; this.grafik(S); this.pruefung = false; }
     const zahl = v => v.toFixed(1).replace('.', ',');
-    this.zeigen('menue', this.kopfzeile('Leistungstest', 'Unter 16 ms je Bild sind 60 FPS möglich') + `<div class="messwerte">${zeile.map(([n, v]) => `<div><span>${n}</span><b>${zahl(v)} ms</b></div>`).join('')}</div><p class="hin">${g.drawingBufferWidth} x ${g.drawingBufferHeight} Pixel, ${this.info.aufrufe} Aufrufe, ${this.zuege.length} Züge, ${this.netz.kanten.size} Gleise. Mach davon ein Bildschirmfoto, wenn es ruckelt.</p><div class="reihe"><button data-t="zurueckMenue">Zurück</button></div>`);
+    this.zeigen('menue', this.kopfzeile('Leistungstest', 'Unter 16 ms je Bild sind 60 FPS möglich') + `<div class="messwerte">${zeile.map(([n, v]) => `<div><span>${n}</span><b>${zahl(v)} ms</b></div>`).join('')}</div><p class="hin">${g.drawingBufferWidth} x ${g.drawingBufferHeight} Pixel, ${aufrufe} Aufrufe, ${this.zuege.length} Züge, ${this.netz.kanten.size} Gleise. Mach davon ein Bildschirmfoto, wenn es ruckelt.</p><div class="reihe"><button data-t="zurueckMenue">Zurück</button></div>`);
     this.messwerte = zeile;
   }
   bild(dt) {
