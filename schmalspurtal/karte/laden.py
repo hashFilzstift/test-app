@@ -32,8 +32,14 @@ def ablegen(name, teile):
     print(name, len(teile), flush=True)
 
 
+TEIL = sys.argv[1] if len(sys.argv) > 1 else 'alles'
 KOPF = '[out:json][timeout:800][maxsize:1500000000];'
 B = f'({S},{W},{N},{O})'
+if TEIL in ('alles', 'bahnsteige'):
+    steige, _ = frage(KOPF + f'(way["railway"="platform"]{B};rel["railway"="platform"]{B};way["building"="train_station"]{B};way["railway"~"^(engine_shed|roundhouse)$"]{B};way["building"~"^(engine_shed|roundhouse)$"]{B};nwr["railway"~"^(turntable|traverser)$"]{B};);out geom;')
+    ablegen('bahnsteige', steige)
+if TEIL == 'bahnsteige':
+    sys.exit()
 if not NUR_DECKE:
     bahn, stand = frage(KOPF + f'(way["railway"~"^(rail|narrow_gauge|light_rail)$"]{B};)->.w;.w out body;node(w.w);out body;')
     ablegen('bahn', bahn)
