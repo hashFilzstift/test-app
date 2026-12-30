@@ -38,7 +38,7 @@ export class Signale {
   }
   /** Welche Signale Fahrt zeigen, sagen die Fahrbefehle der Züge. */
   aktuell(netz, zuege, blick, dt) {
-    if (this.stand !== netz.stand) { this.sammeln(netz); this.nr = -1; }
+    if (this.stand !== netz.stand || this.netz !== netz) { this.netz = netz; this.sammeln(netz); this.nr = -1; }
     this.uhr += dt; if (this.uhr > 0.2) { this.uhr = 0; this.auf = new Set(); for (const z of zuege) { if (!(z.auto && z.weg)) { if (z.auto || !z.v) continue; z.sichtSignal?.(); } for (const q of z.frei ?? []) this.auf.add(q[1] + '/' + q[2].toFixed(1)); } }
     let bewegt = false; for (const s of this.liste) { const ziel = this.auf?.has(s.key) ? 1 : 0; if (s.lage !== ziel) { s.lage += Math.sign(ziel - s.lage) * Math.min(Math.abs(ziel - s.lage), dt * 2.2); bewegt = true; } }
     if (!bewegt && this.nr === blick.nr) return;

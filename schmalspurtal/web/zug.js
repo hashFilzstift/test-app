@@ -102,57 +102,80 @@ export class Zug {
 
   /** Fahrtrichtung je Kante, die der Zug belegt oder noch befährt. */
   richtungen() { const m = new Map(); for (const p of this.pfad) m.set(p.e, p.r * this.fahrt); for (const p of this.weg ?? []) m.set(p.e, p.r); return m; }
+  /** Muss der Zug noch über den Abschnitt von u0 bis u1 dieser Kante, oder steht er darauf? */
+  ueberquert(e, u0, u1) {
+    if (this.weg?.some(p => p.e === e)) return true;
+    const b = (this.bel ??= this.besetzt()).get(e); if (!b) return false; if (b[0] < u1 + 0.1 && b[1] > u0 - 0.1) return true; // der Abstand steckt schon in besetzt()
+    if (!this.weg) return false; const p = this.fahrt > 0 ? this.pfad.at(-1) : this.pfad[0]; if (p.e !== e) return false;
+    return p.r * this.fahrt > 0 ? u0 > b[1] : u1 < b[0];
+  }
+  /** Gleise, die der eigene Fahrweg kreuzt, ohne dass eine Weiche sie verbindet. */
+  querGleise() { const l = new Set(); for (const e of this.belegt()) for (const c of this.netz.quer(e)) if (this.ueberquert(e, c.u0, c.u1)) l.add(c.e); return l; }
+  belegtQuer() { return new Set([...this.belegt(), ...this.querGleise()]); }
   /** Was andere Züge sperren. Einem fahrenden Zug darf man in gleicher Richtung folgen, die Signale halten Abstand. */
   sperren(streng = new Set()) {
     const hart = new Set(), folgen = []; let knoten = new Set();
     for (const z of this.sp.zuege) if (z !== this) {
-      if (!z.auto || !z.weg) { for (const e of z.belegt()) hart.add(e); for (const n of z.belegteKnoten()) knoten.add(n); continue; }
+      if (!z.auto || !z.weg) { for (const e of z.belegtQuer()) hart.add(e); for (const n of z.belegteKnoten()) knoten.add(n); continue; }
       const m = z.richtungen(); for (const e of m.keys()) if (this.netz.kanten.get(e).halt !== undefined) hart.add(e);
-      folgen.push([m, new Set(z.belegteKnoten()), streng.has(z) ? null : z.begegnung()]);
+      folgen.push([m, new Set(z.belegteKnoten()), streng.has(z)]);
     }
-    return { frei: (e, r) => !hart.has(e) && folgen.every(([m, , b]) => !m.has(e) || m.get(e) === r || b?.has(e)), knoten: (n, von, nach) => !knoten.has(n) && folgen.every(([m, k]) => !k.has(n) || m.has(von) || m.has(nach)) };
+    // Gegenverkehr ist erst einmal erlaubt; ob sich beide wirklich ausweichen können, prüft suchen().
+    return { frei: (e, r) => !hart.has(e) && folgen.every(([m, , st]) => !st || !m.has(e) || m.get(e) === r), knoten: (n, von, nach) => !knoten.has(n) && folgen.every(([m, k, st]) => !st || !k.has(n) || m.has(von) || m.has(nach)) };
   }
-  /** Kanten auf dem eigenen Weg, die ein Gegenzug noch vorher benutzen darf, weil davor ein Signal zum Warten steht. */
-  begegnung() {
-    if ((this.vorgelassen ?? 0) > 1) return null;
-    const brems = this.v * this.v / 4.4 + 6; let a = this.fahrt > 0 ? this.gesamt - this.s - VORN : this.s - this.hinten, frei = null;
-    const vorn = this.fahrt > 0 ? this.pfad.at(-1) : { e: this.pfad[0].e, r: -this.pfad[0].r }, L = this.laengeVon(vorn);
-    if (this.netz.grenzen(this.netz.kanten.get(vorn.e), vorn.r).some(g => a - L + g.s >= brems)) frei = new Set();
-    for (const p of this.weg) { frei?.add(p.e); if (!frei && this.netz.grenzen(this.netz.kanten.get(p.e), p.r).some(g => a + g.s >= brems)) frei = new Set(); a += this.laengeVon(p); }
-    return frei;
-  }
-  /** Sucht einen Weg; Gegenzüge dürfen nur auf dem Weg liegen, wenn sie an einem Signal ausweichen können. */
+  /** Sucht einen Weg. Kommt darauf jemand entgegen, muss einer von beiden unterwegs an einem Signal warten können. */
   suchen(starts, ziele) {
     const streng = new Set();
-    for (let k = 0; k < 4; k++) {
+    for (let k = 0; k < 6; k++) {
       const S = this.sperren(streng), w = this.netz.weg(starts, ziele, S.frei, S.knoten); if (!w) return null;
-      w.gegen = []; let gut = true; const mein = new Map(w.weg.map(p => [p.e, p.r]));
+      w.gegen = []; let gut = true; const mein = new Map(w.weg.map(p => [p.e, p.r])), kn = new Set(w.weg.map(p => { const e = this.netz.kanten.get(p.e); return p.r > 0 ? e.a.n : e.b.n; }));
       for (const z of this.sp.zuege) if (z !== this && z.auto && z.weg && !streng.has(z)) {
-        const i = z.weg.findIndex(p => mein.has(p.e) && mein.get(p.e) !== p.r); if (i < 0) continue;
-        if (z.weichtAus(i, mein, this)) w.gegen.push(z); else { streng.add(z); gut = false; }
+        const zr = z.richtungen(), zk = new Set(z.belegteKnoten()), i = w.weg.findIndex((p, q) => {
+          if (zr.has(p.e)) return zr.get(p.e) !== p.r;
+          const e = this.netz.kanten.get(p.e), n = p.r > 0 ? e.a.n : e.b.n; return zk.has(n) && !zr.has(q ? w.weg[q - 1].e : w.start.e); // kreuzt an einer Weiche
+        });
+        if (i < 0 || this.kannWarten(w, i, zr, zk)) continue;
+        const j = z.weg.findIndex(p => { if (mein.has(p.e)) return mein.get(p.e) !== p.r; const e = this.netz.kanten.get(p.e); return kn.has(p.r > 0 ? e.a.n : e.b.n); });
+        if (j >= 0 && (z.vorgelassen ?? 0) < 2 && z.weichtAus(j, mein)) w.gegen.push(z); else { streng.add(z); gut = false; }
       }
       if (gut) return w;
     }
     return null;
   }
-  /** Kann dieser Zug vor der i-ten Kante seines Wegs an einem Signal warten, ohne dem anderen im Weg zu stehen? */
+  /** Letztes Signal auf der Liste l ab Stück n - 1, an dem der Zug halten kann, ohne die Gleise und Knoten des anderen zu belegen. */
+  warteplatz(l, n, ab, nurFern, gleise, knoten) {
+    let a = l.reduce((q, p) => q + this.laengeVon(p), 0);
+    for (let k = l.length - 1; k >= n - 1; k--) {
+      a -= this.laengeVon(l[k]);
+      for (const g of [...this.netz.grenzen(this.netz.kanten.get(l[k].e), l[k].r)].reverse()) {
+        const halt = a + g.s; if (halt < ab || (nurFern && k === n - 1)) continue;
+        const ende = halt - this.hinten - VORN - 20; if (ende < 0) return false;
+        let x = 0, frei = true;
+        for (const p of l) { const L = this.laengeVon(p), e = this.netz.kanten.get(p.e); if (x + L > ende && x < halt && (gleise.has(p.e) || (x > ende && knoten.has(p.r > 0 ? e.a.n : e.b.n)))) { frei = false; break; }
+          if (x + L > ende && x < halt + 1) for (const c of this.netz.quer(p.e)) if (gleise.has(c.e)) { const u = x + (p.r > 0 ? c.u0 : L - c.u1), o = x + (p.r > 0 ? c.u1 : L - c.u0); if (o > halt - this.hinten - VORN - 2 && u < halt + 0.9) frei = false; }
+          if (!frei) break; x += L; }
+        if (frei) return true;
+      }
+    }
+    return false;
+  }
+  /** Kann dieser Zug losfahren und vor der i-ten Kante des neuen Wegs warten, bis der andere durch ist? */
+  kannWarten(w, i, zr, zk) {
+    const l = w.start.f > 0 ? this.pfad.map(p => ({ e: p.e, r: p.r })) : [...this.pfad].reverse().map(p => ({ e: p.e, r: -p.r })), n = l.length; l.push(...w.weg.slice(0, i));
+    return this.warteplatz(l, n, 0, true, zr, zk);
+  }
+  /** Kann dieser fahrende Zug vor der i-ten Kante seines Wegs warten, ohne dem anderen im Weg zu stehen? */
   weichtAus(i, andere) {
     const l = this.fahrt > 0 ? this.pfad.map(p => ({ e: p.e, r: p.r })) : [...this.pfad].reverse().map(p => ({ e: p.e, r: -p.r })), n = l.length; l.push(...this.weg.slice(0, i));
-    const brems = this.v * this.v / 4.4 + 6, front = l.slice(0, n).reduce((a, p) => a + this.laengeVon(p), 0) - (this.fahrt > 0 ? this.gesamt - this.s - VORN : this.s - this.hinten); let a = l.reduce((q, p) => q + this.laengeVon(p), 0), halt = null;
-    for (let k = l.length - 1; k >= n - 1 && halt === null; k--) { a -= this.laengeVon(l[k]); const g = this.netz.grenzen(this.netz.kanten.get(l[k].e), l[k].r).filter(g => a + g.s >= front + brems).at(-1); if (g) halt = a + g.s; }
-    if (halt === null) return false;
-    // Der wartende Zug darf mit seinem Ende nichts belegen, was der andere braucht.
-    const ende = halt - this.hinten - VORN - NACHLAUF - 2; let x = 0; const knoten = new Set();
-    for (const [e, r] of andere) { const k = this.netz.kanten.get(e); knoten.add(k.a.n); knoten.add(k.b.n); }
-    if (ende < 0) return false;
-    for (const p of l) { const L = this.laengeVon(p), e = this.netz.kanten.get(p.e); if (x + L > ende && x < halt) { if (andere.has(p.e)) return false; if (x > ende && knoten.has(p.r > 0 ? e.a.n : e.b.n)) return false; } x += L; }
-    return true;
+    const brems = this.v * this.v / 4.4 + 6, front = l.slice(0, n).reduce((a, p) => a + this.laengeVon(p), 0) - (this.fahrt > 0 ? this.gesamt - this.s - VORN : this.s - this.hinten), knoten = new Set();
+    for (const e of andere.keys()) { const k = this.netz.kanten.get(e); knoten.add(k.a.n); knoten.add(k.b.n); }
+    return this.warteplatz(l, n, front + brems, false, andere, knoten);
   }
   /** Wartet dieser Zug womöglich auf den anderen? */
   wartetAuf(z) {
     if (!this.weg || !z.weg) return false; if (this.warteListe?.has(z)) return true;
     if (!(z.rang < this.rang) || z.warteListe?.has(this)) return false;
-    const m = new Set(z.belegt()); return this.weg.some(p => m.has(p.e));
+    const m = z.belegtQuer(); return this.weg.some(p => m.has(p.e));
   }
   planen() {
     const B = this.sp.welt.betriebe, ziel = B[this.plan[this.idx]];
@@ -161,15 +184,17 @@ export class Zug {
     const vorn = this.pfad.at(-1), hint = this.pfad[0], P = this.gesamt;
     const starts = [{ e: vorn.e, r: vorn.r, d: P - this.mitte, f: 1 }, { e: hint.e, r: -hint.r, d: this.mitte, f: -1 }];
     if (this.halt()?.id === ziel.id) { this.hier = this.idx; this.idx = (this.idx + 1) % this.plan.length; return; }
-    const w = this.suchen(starts, new Set(ziel.gleise));
+    const danach = this.plan[(this.idx + 1) % this.plan.length], gleise = this.sp.leitung.gleiseMit(ziel, [danach]), w = this.suchen(starts, new Set(gleise));
     this.pause = 1.5;
     if (!w) {
-      const w2 = this.netz.weg(starts, new Set(ziel.gleise), () => true);
+      const w2 = this.netz.weg(starts, new Set(gleise), () => true), h = this.halt();
       this.wunschweg = w2 && { ziel: ziel.id, stand: this.netz.stand, kanten: new Set(w2.weg.map(p => p.e).filter(e => this.netz.kanten.get(e).halt === undefined)) };
-      this.text = w2 ? (this.sp.leitung.fest() ? `Zu viele Züge: kein freies Gleis in ${ziel.ort}` : `Wartet auf freie Strecke nach ${ziel.ort}`) : `Kein Gleis nach ${ziel.ort}`;
+      this.text = w2 ? (this.sp.leitung.fest() ? `Zu viele Züge: kein freies Gleis in ${ziel.ort}` : gleise.every(g => this.sp.zuege.some(z => z !== this && !z.weg && z.belegt().includes(g))) ? `In ${ziel.ort} ist kein angeschlossenes Gleis frei` : `Wartet auf freie Strecke nach ${ziel.ort}`) : h && h.gleise.length > 1 && this.sp.leitung.zwischen(h.id, ziel.id) ? `Gleis ${h.gleise.indexOf(this.pfad[0].e) + 1} führt nicht nach ${ziel.ort}` : `Kein Gleis nach ${ziel.ort}`;
       if (w2 && this.wartet > 6) this.vorruecken(ziel, starts);
       return;
     }
+    // Rechts fahren: Lieber kurz auf das eigene Gleis warten, als links dem Gegenverkehr im Weg zu stehen.
+    if ((this.wartet ?? 0) < 25) { const voll = new Set(this.sp.zuege.flatMap(z => z !== this ? z.belegt() : [])), best = this.netz.weg(starts, new Set(gleise), e => this.netz.kanten.get(e).halt === undefined || !voll.has(e)); if (best && w.kosten > best.kosten * 1.15 + 12) { this.text = 'Wartet auf das rechte Gleis'; this.pause = 0.7; return; } }
     // Der Zug, der am längsten wartet, hat Vorrang: Neue Fahrten über seine Strecke halten sich eine Weile zurück.
     const v = (this.nachsicht ?? 0) < 60 && this.sp.leitung.vorrang(this);
     if (v && (v.wunschweg.ziel === ziel.id || w.weg.some(p => v.wunschweg.kanten.has(p.e))) && !this.belegt().some(e => v.wunschweg.kanten.has(e)) && this.halt()?.id !== v.wunschweg.ziel) { this.nachsicht = (this.nachsicht ?? 0) + 1.5; this.text = `Lässt ${v.name} vor`; return; }
@@ -186,7 +211,7 @@ export class Zug {
     // Niemals im Kreis warten
     const sah = new Set(), kreis = z => Z.some(q => q !== z && z.wartetAuf(q) && (q === this || (!sah.has(q) && (sah.add(q), kreis(q)))));
     const f = this.fahrbefehl();
-    if (f.weit < f.ausfahrt + 1 || (this.sp.zuege.some(z => z.warteListe?.size) && kreis(this))) {
+    if (f.weit < f.ausfahrt + 1 || kreis(this)) {
       for (const z of w.gegen ?? []) z.warteListe.delete(this);
       for (const z of frueher) z.warteListe.add(this);
       [this.fahrt, this.dir, this.weg, this.rang, this.warteListe] = alt; this.text = 'Wartet auf Ausfahrsignal'; this.pause = 0.6; return false;
@@ -203,7 +228,7 @@ export class Zug {
     const h = this.halt(), B = this.sp.welt.betriebe; if (!h) return;
     for (const id of [...(this.sp.leitung.zwischen(h.id, ziel.id) ?? [])].reverse()) {
       const b = B[id]; if (id === h.id || (b.laenge ?? 44) < this.hinten + VORN + 4) continue;
-      const w = this.suchen(starts, new Set(b.gleise));
+      const w = this.suchen(starts, new Set(this.sp.leitung.gleiseMit(b, [ziel.id])));
       if (w && this.sp.leitung.darf(this, id, true) && this.abfahren(w, b, true)) return;
     }
   }
@@ -219,8 +244,22 @@ export class Zug {
     const teile = [{ e: vorn.e, r: vorn.r, a: rest - L0, L: L0 }]; let a = rest, D = 1e9;
     for (const p of this.weg ?? []) { if (a > sicht) break; const L = this.laengeVon(p); teile.push({ e: p.e, r: p.r, a, L }); a += L; }
     for (const z of this.sp.zuege) if (z !== this) {
-      const B = z.bel ?? (z.bel = z.besetzt()), gegen = this.warteListe?.has(z) && z.weg, vor = gegen ? new Set(z.belegt()) : z.weg && z.rang < this.rang && !z.warteListe?.has(this) ? new Set(z.weg.map(p => p.e)) : null;
-      for (const [i, t] of teile.entries()) { const b = B.get(t.e); if (b) { const x = t.a + (t.r > 0 ? b[0] : t.L - b[1]); if (i || x > -1) D = Math.min(D, x); } if (vor?.has(t.e) && i) D = Math.min(D, t.a); }
+      const B = z.bel ?? (z.bel = z.besetzt()), gegen = this.warteListe?.has(z) && z.weg, vor = gegen ? z.belegtQuer() : z.weg && z.rang < this.rang && !z.warteListe?.has(this) ? new Set(z.weg.map(p => p.e)) : null;
+      const zr = vor && !gegen ? z.richtungen() : null, zk = zr && new Set(z.belegteKnoten());
+      for (const [i, t] of teile.entries()) {
+        const k = this.netz.kanten.get(t.e);
+        if (zr && i) { // Der andere war zuerst da: vor seinem Gegenverkehr und vor Weichen warten, die er noch überquert
+          if (zr.has(t.e)) { if (zr.get(t.e) !== t.r) D = Math.min(D, t.a); } else if (zk.has((t.r > 0 ? k.a : k.b).n) && !zr.has(teile[i - 1].e)) D = Math.min(D, t.a);
+        }
+        for (const c of this.netz.quer(t.e)) { // Kreuzung noch besetzt oder einem anderen versprochen
+          const x = t.a + (t.r > 0 ? c.u0 : t.L - c.u1); if (x < -1) continue;
+          const b = B.get(c.e); if ((b && b[0] < c.v1 + 0.1 && b[1] > c.v0 - 0.1) || (vor && z.ueberquert(c.e, c.v0, c.v1))) D = Math.min(D, x - 1);
+        }
+        if (i && B.size) { // Steht hinter der Weiche noch jemand zu dicht auf dem anderen Zweig?
+          const o = t.r > 0 ? k.a : k.b, g = this.netz.knoten.get(o.n).seiten[o.s];
+          if (g.length > 1) for (const q of g) { const c = q !== t.e && B.get(q); if (!c) continue; const f = this.netz.kanten.get(q), an = f.a.n === o.n && f.a.s === o.s, u = an ? c[0] : f.laenge - c[1], fort = z.weg && (z.richtungen().get(q) ?? 0) === (an ? 1 : -1); if (fort && u + NACHLAUF < this.netz.grenzzeichen(f, an ? -1 : 1)) D = Math.min(D, t.a); }
+        }
+        const b = B.get(t.e); if (b) { const x = t.a + (t.r > 0 ? b[0] : t.L - b[1]); if (i || x > -1) D = Math.min(D, x); } if (vor?.has(t.e) && i) D = Math.min(D, t.a); }
     }
     let weit = D < 1e9 ? -1 : 1e9, ausfahrt = -1; const frei = this.frei = [];
     this.vorSignal = null;
@@ -248,9 +287,9 @@ export class Zug {
   hindernis(fahrt) {
     const o = this.bei(fahrt > 0 ? this.s : this.s - this.hinten + 3), tx = o.tx * fahrt, tz = o.tz * fahrt;
     // Nur Züge auf dem eigenen Fahrweg zählen, nicht die auf dem Nachbargleis.
-    const eigen = new Set(this.belegt());
+    const eigen = this.belegtQuer();
     let l = fahrt > 0 ? this.pfad.at(-1) : { e: this.pfad[0].e, r: -this.pfad[0].r };
-    for (let i = 0, weit = 0; !this.auto && i < 6 && weit < 50; i++) { l = this.netz.folge(l.e, l.r); if (!l) break; eigen.add(l.e); weit += this.laengeVon(l); }
+    for (let i = 0, weit = 0; !this.auto && i < 6 && weit < 50; i++) { l = this.netz.folge(l.e, l.r); if (!l) break; eigen.add(l.e); for (const c of this.netz.quer(l.e)) eigen.add(c.e); weit += this.laengeVon(l); }
     for (const z of this.sp.zuege) if (z !== this && z.pfad.some(p => eigen.has(p.e))) for (const n of z.netze) {
       const dx = n.position.x - o.x, dz = n.position.z - o.z, a = dx * tx + dz * tz;
       if (a > 0 && a < 8 + this.v * this.v / 6 && Math.abs(dz * tx - dx * tz) < 2.4 && Math.abs(n.position.y - o.y) < 3) return a - 6.6;
@@ -382,10 +421,16 @@ export class Leitung {
     }
     const aus = l.filter(q => !q.zwei); this.ueber.set(k, aus); return aus;
   }
+  /** Gleise eines Bahnhofs, von denen aus man alle genannten Bahnhöfe erreicht; sonst alle. */
+  gleiseMit(b, ziele) {
+    this.zwischen(b.id, b.id); const B = this.sp.welt.betriebe, n = this.sp.netz, k = 'g' + b.id + '/' + ziele.join(); if (this.ueber.has(k)) return this.ueber.get(k);
+    const l = b.gleise.filter(g => ziele.every(z => z === b.id || !B[z] || B[z].weg || n.weg([{ e: g, r: 1, d: 0 }, { e: g, r: -1, d: 0 }], new Set(B[z].gleise), () => true)));
+    this.ueber.set(k, l.length ? l : b.gleise); return this.ueber.get(k);
+  }
   /** Bahnhöfe, durch die der Weg von a nach b führt; null, wenn es keinen Weg gibt. */
   zwischen(a, b) {
     const n = this.sp.netz, B = this.sp.welt.betriebe, k = a * 10000 + b;
-    if (this.stand !== n.stand) { this.ueber.clear(); this.weiten = new Map(); this.stand = n.stand; }
+    if (this.stand !== n.stand || this.netz !== n) { this.ueber.clear(); this.weiten = new Map(); this.stand = n.stand; this.netz = n; } // auch nach dem Laden einer anderen Welt
     if (!this.ueber.has(k)) {
       const w = n.weg(B[a].gleise.flatMap(e => [{ e, r: 1, d: 0 }, { e, r: -1, d: 0 }]), new Set(B[b].gleise), () => true);
       this.weiten.set(k, w?.laenge ?? 0);
@@ -396,7 +441,7 @@ export class Leitung {
   /** Wie viele Züge können von diesem Stand aus irgendwann noch einmal fahren? Spielt die Fahrten in Gedanken durch. */
   beweglich(ort, idx, plaene) {
     const n = plaene.length, B = this.sp.welt.betriebe, alle = plaene.reduce((a, p, i) => p ? a | (1 << i) : a, 0), sah = new Set(); let da = 0, schritte = 0;
-    const voll = h => { let a = 0; for (const o of ort) if (o === h) a++; return a >= (B[h].gleise?.length ?? 2); };
+    const voll = h => { let a = 0; for (const o of ort) if (o === h) a++; return a >= this.nutzbar(B[h]); };
     const suche = () => {
       const k = ort.join() + '|' + idx.join(); if (sah.has(k) || schritte++ > 2500) return; sah.add(k);
       // Züge, die noch nie dran waren, zuerst
@@ -417,6 +462,8 @@ export class Leitung {
     let zahl = 0; for (let i = 0; i < n; i++) if (da & (1 << i)) zahl++;
     return zahl;
   }
+  /** Zahl der Bahnhofsgleise mit Anschluss. */
+  nutzbar(b) { const n = this.sp.netz; this.zwischen(b.id, b.id); const k = 'n' + b.id; if (!this.ueber.has(k)) this.ueber.set(k, Math.max(1, (b.gleise ?? []).filter(g => { const e = n.kanten.get(g); return n.knoten.get(e.a.n).seiten[1 - e.a.s].length || n.knoten.get(e.b.n).seiten[1 - e.b.s].length; }).length)); return this.ueber.get(k); }
   lage() {
     const Z = this.sp.zuege.slice(0, 20), ort = Z.map(z => z.weg ? z.ziel.id : z.halt()?.id ?? null), idx = Z.map(z => z.weg && !z.zwischen ? (z.idx + 1) % z.plan.length : z.idx);
     return { Z, ort, idx, plaene: Z.map(z => z.auto && z.plan.length > 1 ? z.plan : null) };

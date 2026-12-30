@@ -224,14 +224,18 @@ export class Welt {
 
   // ---------- Auskünfte für die Pflanzen ----------
   belegtLokal(b, u, v) {
-    if (b.eigen) return Math.abs(u) < b.laenge / 2 + 3 && Math.abs(v) < b.hv - 2;
+    const h = (b.laenge ?? 44) / 2, a = Math.abs(u - (b.vs ?? 0)); // Vor den Gleisenden ist frei, damit dort Strecken anschließen
+    if (b.eigen) return Math.abs(v) < b.hv - 2 && a < (Math.abs(v) < (b.gleiseZahl - 1) * 2.2 + 1.8 ? h - 1 : h + 1);
+    v = this.ohneGleise(b, v);
     const hinten = { dorf: 32, wald: 13, saege: 20, bruch: 34, zeche: 24 }[b.art], seite = b.art === 'dorf' || b.art === 'bruch' ? 45 : 33;
-    return (Math.abs(u) < 25 && v > -15 && v <= 5) || (Math.abs(u) < seite && v > 5 && v < hinten);
+    return (a < (v > -3.8 ? h - 1 : h + 1) && v > -15 && v <= 5) || (Math.abs(u) < 23 && v > -15 && v < -3.8) || (Math.abs(u) < seite && v > 5 && v < hinten);
   }
+  /** Zusätzliche Gleise schieben alles dahinter weg; für die Prüfungen wird das herausgerechnet. */
+  ohneGleise(b, v) { return v > 5 && b.dz ? Math.max(5, v - b.dz) : v; }
   /** Steht an dieser Stelle etwas im Weg? */
   bebaut(x, z) { return this.erde.orteUm(x, z).some(b => this.belegtLokal(b, ...this.zuLokal(b, x, z))); }
   /** Umkreis der Orte, in dem keine Bäume wachsen. */
-  gerodet(x, z) { return this.erde.orteUm(x, z).some(b => { const [u, v] = this.zuLokal(b, x, z); return b.eigen ? Math.abs(u) < b.hu && Math.abs(v) < b.hv : (Math.abs(u) < 50 && v > -13 && v < (b.art === 'wald' ? 15 : 34)) || (Math.abs(u) < 24 && v > -18 && v < 0); }); }
+  gerodet(x, z) { return this.erde.orteUm(x, z).some(b => { let [u, v] = this.zuLokal(b, x, z); if (!b.eigen) v = this.ohneGleise(b, v); return b.eigen ? Math.abs(u) < b.hu && Math.abs(v) < b.hv : (Math.abs(u) < 50 && v > -13 && v < (b.art === 'wald' ? 15 : 34)) || (Math.abs(u) < 24 && v > -18 && v < 0); }); }
   stelle(x, z) { const i = Math.round(x / ZELLE), j = Math.round(z / ZELLE), a = Math.floor(i / KANTE), b = Math.floor(j / KANTE); this.sf = this.feld(a, b); return (j - b * KANTE + 1) * M + i - a * KANTE + 1; }
   naeheBei(x, z) { const k = this.stelle(x, z); return this.sf.naehe[k]; }
   bewachsen(x, z) {
@@ -241,8 +245,9 @@ export class Welt {
   }
   /** Bahnsteig, Gleise, Straßen und Höfe tragen kein Gras. */
   kahl(b, u, v) {
-    if (b.eigen) return Math.abs(u) < b.laenge / 2 && ((v > -b.hv + 12 && v < b.hv - (b.gleiseZahl > 2 ? 11 : 15)) || (u > -13 && u < -3 && v < 0) || (b.lagerhaus && u > 5 && v < 0));
-    if (v <= 5) return Math.abs(u) < 25 && ((v > -7 && Math.abs(u) < 21) || v > -4 || (u > -13 && u < -3 && v > -13.3) || (b.lagerhaus && u > 5 && v > -16));
+    if (b.eigen) return Math.abs(u - (b.vs ?? 0)) < b.laenge / 2 && ((v > -b.hv + 12 && v < b.hv - (b.gleiseZahl > 2 ? 11 : 15)) || (u > -13 && u < -3 && v < 0) || (b.lagerhaus && u > 5 && v < 0));
+    v = this.ohneGleise(b, v); const h = (b.laenge ?? 44) / 2 + Math.abs(b.vs ?? 0);
+    if (v <= 5) return Math.abs(u) < h + 3 && ((v > -7 && Math.abs(u) < h - 1) || v > -4 || (u > -13 && u < -3 && v > -13.3) || (b.lagerhaus && u > 5 && v > -16));
     return b.art === 'dorf' ? Math.abs(u) < 45 && v > 17.6 && v < 21.8 : this.belegtLokal(b, u, v);
   }
   wiese(x, z) { return this.erde.rausch(x / 14 + 31, z / 14) > 0.5; }
@@ -277,7 +282,7 @@ const ACKER = ['#b8a04c', '#c9b25a', '#8a6a42', '#a3a548', '#7fa03e'].map(lin);
 // Orte derselben Art teilen sich ihre Geometrie; von den Dörfern gibt es vier Fassungen.
 const vorlagen = new Map();
 function vorlage(b) {
-  const nr = b.nr ?? (b.art === 'dorf' ? Math.abs(Math.round(b.x * 7 + b.z * 3)) % 4 : 0), key = b.eigen ? `eigen${b.gleiseZahl}/${b.laenge}` : b.art + nr;
-  if (!vorlagen.has(key)) { const paar = [true, false].map(fein => { Form.fein = fein; return (b.eigen ? bahnhofBauen(b.gleiseZahl, b.laenge) : betriebBauen({ art: b.art, id: nr }, 4711)).geometrie(); }); Form.fein = true; vorlagen.set(key, paar); }
+  const nr = b.nr ?? (b.art === 'dorf' ? Math.abs(Math.round(b.x * 7 + b.z * 3)) % 4 : 0), key = b.eigen ? `eigen${b.gleiseZahl}/${b.laenge}/${b.vs ?? 0}` : `${b.art}${nr}/${b.dz ?? 0}/${b.laenge ?? 44}/${b.vs ?? 0}`;
+  if (!vorlagen.has(key)) { const paar = [true, false].map(fein => { Form.fein = fein; return (b.eigen ? bahnhofBauen(b.gleiseZahl, b.laenge, b.vs) : betriebBauen({ art: b.art, id: nr, dz: b.dz, laenge: b.laenge, vs: b.vs }, 4711)).geometrie(); }); Form.fein = true; vorlagen.set(key, paar); }
   return vorlagen.get(key);
 }

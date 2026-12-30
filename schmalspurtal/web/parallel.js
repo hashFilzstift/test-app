@@ -6,7 +6,7 @@ export const ABSTAND = 4.4; // wie zwischen den Bahnhofsgleisen
 const winkel = (a, b) => { let d = Math.atan2(b.tz, b.tx) - Math.atan2(a.tz, a.tx); if (d > Math.PI) d -= 2 * Math.PI; if (d < -Math.PI) d += 2 * Math.PI; return d; };
 
 /** Die Strecke zwischen zwei Weichen oder Bahnhöfen als durchgehende Länge. */
-class Strecke {
+export class Strecke {
   constructor(N, e) {
     this.N = N; this.teile = []; let a = 0;
     for (const p of N.strecke(e)) { this.teile.push({ ...p, von: a, bis: a + p.e.laenge }); a += p.e.laenge; }
@@ -29,6 +29,9 @@ export function parallelPlanen(N, id, s, { seite = 1, bis = null, weichen = true
   const S = new Strecke(N, e), mitte = S.stelle(id, s), v = ABSTAND * seite, ende = bis && S.stelle(bis.id, bis.s);
   if (S.punkt(mitte).tunnel) return nein('Im Tunnel geht das nicht');
   const rand = [S.rand(0), S.rand(1)], nahe = rand.map(r => N.nachbarn({ art: 'knoten', id: r.n.id }));
+  // Endet die Strecke am Bahnsteig, schließt das zweite Gleis direkt ans Nachbargleis an.
+  const dock = rand.map((r, q) => { if (!r.n.fest) return null; const p = neben(S.bei(q ? S.G : 0), v); for (const n of N.knoten.values()) if (n.fest && n !== r.n && Math.hypot(n.x - p.x, n.z - p.z) < 1 && Math.abs(n.w - r.n.w) < 0.05 && !n.seiten[r.s].length && n.seiten[1 - r.s].length) return { n, s: r.s }; return null; });
+  dock.forEach((k, q) => { if (k) for (const id of k.n.seiten.flat()) nahe[q].add(id); });
   /** Was dem zweiten Gleis an dieser Stelle im Weg ist. */
   const hindernis = q => {
     if (S.punkt(q).tunnel) return 'Tunnel';
@@ -36,7 +39,7 @@ export function parallelPlanen(N, id, s, { seite = 1, bis = null, weichen = true
     if (k * v > 0 && 1 / Math.abs(k) - ABSTAND < RADIUS - 0.2) return 'enge Kurve';
     if (N.welt.bebaut(p.x, p.z)) return 'Gebäude';
     for (const g of N.kanten.values()) {
-      if (S.ids.has(g.id) || (weichen && ((q < 45 && nahe[0].has(g.id)) || (q > S.G - 45 && nahe[1].has(g.id))))) continue;
+      if (S.ids.has(g.id) || ((weichen || dock[0] || dock[1]) && ((q < 45 && nahe[0].has(g.id)) || (q > S.G - 45 && nahe[1].has(g.id))))) continue;
       if (g.box.x0 - 4 > p.x || g.box.x1 + 4 < p.x || g.box.z0 - 4 > p.z || g.box.z1 + 4 < p.z) continue;
       if (g.punkte.some(a => Math.abs(a.y - p.y) < 4.6 && Math.hypot(a.x - p.x, a.z - p.z) < 3.2)) return 'anderes Gleis';
     }
@@ -51,6 +54,7 @@ export function parallelPlanen(N, id, s, { seite = 1, bis = null, weichen = true
   // Anschluss an beiden Enden: am Knoten, mitten im Gleis oder gar nicht
   const enden = [0, 1].map(q => {
     const s0 = q ? b : a, amRand = q ? b > S.G - 9 : a < 9, r = rand[q], weiter = r.n.seiten[1 - r.s].length;
+    if (amRand && dock[q]) return { art: 'dock', s: q ? S.G : 0, k: dock[q] };
     if (amRand && !weiter) return { art: 'offen', s: q ? S.G : 0 };
     if (!weichen) return { art: 'offen', s: q ? Math.min(b, S.G - 2) : Math.max(a, 2) };
     if (amRand && r.n.seiten[r.s].length < 2) return { art: 'knoten', s: q ? S.G : 0, r };
@@ -66,7 +70,7 @@ export function parallelPlanen(N, id, s, { seite = 1, bis = null, weichen = true
   const kn = o => ({ x: o.x, z: o.z, y: o.y, w: Math.atan2(o.tz, o.tx) }), T = o => ({ x: o.tx, z: o.tz }), G = o => ({ x: -o.tx, z: -o.tz });
   /** Weicher Bogen vom alten Gleis hinüber; so kurz, wie es der kleinste Halbmesser erlaubt. */
   const hinueber = (o, q) => {
-    if (o.art === 'offen') return { s: o.s };
+    if (o.art === 'offen' || o.art === 'dock') return { s: o.s };
     for (const l of [26, 32, 40, 50, 62]) {
       const s1 = q ? o.s - l : o.s + l; if (s1 < 0 || s1 > S.G) break;
       const x = S.bei(o.s), y = neben(S.bei(s1), v), [von, nach] = q ? [y, x] : [x, y], g = griffe(von, T(von), nach, G(nach)), t = abtasten({ ...von }, g.p1, g.p2, nach);
@@ -97,17 +101,17 @@ export function parallelPlanen(N, id, s, { seite = 1, bis = null, weichen = true
     for (const p of q.punkte.slice(i ? 1 : 0)) { p.s += s0; plan.punkte.push(p); } s0 += q.laenge;
   }
   plan.laenge = s0;
-  const am = (o, q) => o.art === 'knoten' ? { art: 'knoten', id: o.r.n.id } : o.art === 'kante' ? { art: 'kante', id: o.id, i: o.i, x: S.bei(o.s).x, z: S.bei(o.s).z } : { art: 'frei', ...neben(S.bei(o.s), v) };
+  const am = (o, q) => o.art === 'dock' ? { art: 'knoten', id: o.k.n.id } : o.art === 'knoten' ? { art: 'knoten', id: o.r.n.id } : o.art === 'kante' ? { art: 'kante', id: o.id, i: o.i, x: S.bei(o.s).x, z: S.bei(o.s).z } : { art: 'frei', ...neben(S.bei(o.s), v) };
   plan.von = am(enden[0], 0); plan.nach = am(enden[1], 1);
-  const seiteVon = (o, q) => o.art === 'knoten' ? o.r.s : o.art === 'kante' ? ((o.r > 0) === !q ? 0 : 1) : 0, p0 = plan.punkte[0], p1 = plan.punkte.at(-1);
+  const seiteVon = (o, q) => o.art === 'dock' ? o.k.s : o.art === 'knoten' ? o.r.s : o.art === 'kante' ? ((o.r > 0) === !q ? 0 : 1) : 0, p0 = plan.punkte[0], p1 = plan.punkte.at(-1);
   plan.a = { s: seiteVon(enden[0], 0), r: T(p0) }; plan.b = { s: seiteVon(enden[1], 1), r: G(p1) };
   N.bewerten(plan, false);
-  plan.y0 = p0.y; plan.y1 = p1.y;
+  plan.y0 = p0.y; plan.y1 = p1.y; plan.docks = enden.filter(o => o.art === 'dock').length;
   plan.grund = N.hindernis(plan.punkte, plan.von, plan.nach); plan.ok = !plan.grund;
   return plan;
 }
 /** Beide Seiten versuchen und die bessere nehmen. */
 export function parallelBeste(N, id, s, o) {
   const l = [1, -1].map(seite => parallelPlanen(N, id, s, { ...o, seite }));
-  return l.sort((p, q) => q.ok - p.ok || q.laenge - p.laenge || p.kosten - q.kosten)[0];
+  return l.sort((p, q) => q.ok - p.ok || (q.docks ?? 0) - (p.docks ?? 0) || q.laenge - p.laenge || p.kosten - q.kosten)[0];
 }

@@ -46,7 +46,7 @@ h2,h3,p,ul,ol{margin:0;padding:0}
 #leiste button{min-height:48px;border-radius:7px;background:var(--zart);color:var(--blau);font-weight:700;padding:0 15px;display:flex;align-items:center;justify-content:center;gap:7px}
 #l-hoehe{display:flex;gap:6px}#l-hoehe button{padding:0 12px}
 #leiste #l-ja{background:var(--blau);color:#fff;flex:1}
-#leiste>#l-arten{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;margin-bottom:9px}#leiste>#l-arten>*{margin:0}#leiste #l-arten button{min-height:44px;padding:0 2px;font-size:14px}
+#leiste>#l-arten{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;margin-bottom:9px}#leiste>#l-arten>*{margin:0}#leiste #l-arten button{min-height:44px;padding:0 2px;font-size:14px}
 #leiste [aria-pressed=true]{background:var(--blau);color:#fff}
 #l-wahl{display:grid;gap:7px;margin-top:9px}#l-wahl:empty{display:none}#l-wahl div{display:flex;gap:6px}#leiste #l-wahl button{flex:1;min-height:44px;padding:0 6px;font-size:15px}
 #karte{position:absolute;inset:0;z-index:4}#k-bild{width:100%;height:100%;display:block;touch-action:none}#k-zu{position:absolute;top:calc(var(--o) + 12px);right:calc(var(--r) + 12px);background:var(--weiss);box-shadow:0 2px 8px #0a2a5740}
@@ -65,6 +65,7 @@ h2,h3,p,ul,ol{margin:0;padding:0}
 .schild{background:var(--blau);color:var(--weiss);border-radius:4px;box-shadow:inset 0 0 0 1.5px var(--blau),inset 0 0 0 2.8px var(--weiss);padding:6px 12px 7px;text-align:center;line-height:1.15;white-space:nowrap;display:grid;min-height:44px;align-content:center}
 .schild b{font-size:15px}.schild i{font-style:normal;font-size:13px;color:#d3e0f3}.schild i:empty{display:none}
 .baut .schild{pointer-events:none;opacity:.62;min-height:0;padding:2px 6px 3px;box-shadow:inset 0 0 0 1px var(--blau),inset 0 0 0 1.7px var(--weiss)}.baut .schild b{font-size:11px;line-height:1.1}.baut .schild i{display:none}
+.mess #auftrag{top:calc(var(--o) + 112px)}
 #fps{position:absolute;top:calc(var(--o) + 64px);right:calc(var(--r) + 12px);background:#0a2a57d9;color:#fff;border-radius:6px;padding:4px 9px;font-size:13px;font-variant-numeric:tabular-nums;pointer-events:none;max-width:calc(100% - 24px)}
 #hinweis{background:var(--weiss);border-radius:8px;padding:11px 14px;font-size:15px;line-height:1.35}
 .drei{grid-template-columns:repeat(3,minmax(0,1fr))!important}.drei button{font-weight:700}#blatt .reihe [aria-pressed=true]{background:var(--blau);color:#fff}
@@ -144,7 +145,7 @@ input[type=range]::-moz-range-track{height:12px;border-radius:6px;background:#9d
 <div id="auftrag"><div><span id="a-text"></span><b id="a-stand"></b></div><u><i id="a-balken"></i></u></div>
 <div id="fps" hidden></div>
 <div id="meldungen" role="status"></div>
-<div id="leiste" hidden><nav id="l-arten"><button data-art="gleis">Gleis</button><button data-art="parallel">Parallel</button><button data-art="bahnhof">Bahnhof</button><button data-art="signal">Signal</button><button data-art="gelaende">Gelände</button><button data-art="abriss">Abriss</button></nav><p id="l-text"></p><p id="l-unter"></p><section id="l-wahl" hidden></section><div><button id="l-nein" aria-label="Zurück"><svg><use href="#i-zu"/></svg></button><span id="l-hoehe"><button id="tief" aria-label="Ziel tiefer"><svg><use href="#i-tief"/></svg></button><button id="hoch" aria-label="Ziel höher"><svg><use href="#i-hoch"/></svg></button></span><button id="l-ja"><svg><use href="#i-ja"/></svg><span>Bauen</span></button></div></div>
+<div id="leiste" hidden><nav id="l-arten"><button data-art="gleis">Gleis</button><button data-art="parallel">Parallel</button><button data-art="kreuzung">Kreuzung</button><button data-art="bahnhof">Bahnhof</button><button data-art="signal">Signal</button><button data-art="gelaende">Gelände</button><button data-art="abriss">Abriss</button></nav><p id="l-text"></p><p id="l-unter"></p><section id="l-wahl" hidden></section><div><button id="l-nein" aria-label="Zurück"><svg><use href="#i-zu"/></svg></button><span id="l-hoehe"><button id="tief" aria-label="Ziel tiefer"><svg><use href="#i-tief"/></svg></button><button id="hoch" aria-label="Ziel höher"><svg><use href="#i-hoch"/></svg></button></span><button id="l-ja"><svg><use href="#i-ja"/></svg><span>Bauen</span></button></div></div>
 <div id="blatt" hidden></div>
 <div id="modi"><button data-m="schau" aria-pressed="true"><svg><use href="#i-hand"/></svg>Ansehen</button><button data-m="gleis" aria-pressed="false"><svg><use href="#i-gleis"/></svg>Bauen</button><button data-m="liste"><svg><use href="#i-zug"/></svg>Züge</button><button data-m="karte"><svg><use href="#i-karte"/></svg>Karte</button></div>
 <div id="karte" hidden><canvas id="k-bild"></canvas><button id="k-zu" class="rund" aria-label="Karte schließen"><svg><use href="#i-zu"/></svg></button></div>

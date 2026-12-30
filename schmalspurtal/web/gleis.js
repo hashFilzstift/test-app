@@ -63,18 +63,20 @@ export class Netz {
     return l;
   }
   bruecken(e) { return this.laeufe(e.punkte, 'bruecke'); }
-  /** Bahnhofsgleise mit Weichenstraßen, 1 bis 4 Gleise. */
+  /** Bahnhofsgleise; jedes hat zwei offene Enden, Weichen baut der Spieler selbst. */
   bahnhof(b) {
-    const y = b.y + 0.38, P = (u, v) => { const p = this.welt.lokal(b, u, v); return this.knotenNeu(p.x, y, p.z, b.w, { fest: true }); }, n = b.gleiseZahl ?? 2, h = (b.laenge ?? 44) / 2, fest = { fest: true, br: [] };
+    const y = b.y + 0.38, P = (u, v) => { const p = this.welt.lokal(b, u, v); return this.knotenNeu(p.x, y, p.z, b.w, { fest: true }); }, n = b.gleiseZahl ?? 2, h = (b.laenge ?? 44) / 2, vm = b.eigen ? (n - 1) * 2.2 : 2.2;
     b.gleise = [];
-    const gleis = (l, r) => b.gleise.push(this.kurve(l, 0, r, 1, { ...fest, halt: b.id }).id);
-    if (n === 1) { const l = P(-h, 0), r = P(h, 0); gleis(l, r); b.enden = [l.id, r.id]; } else {
-      const vor = n === 2 ? 16 : 36, W = P(-h - vor, 0), E = P(h + vor, 0);
-      const paar = (A, B, v) => { for (const d of [-2.2, 2.2]) { const l = P(-h, v + d), r = P(h, v + d); this.kurve(A, 0, l, 1, fest); gleis(l, r); this.kurve(r, 0, B, 1, fest); } };
-      const ast = v => { const A = P(-h - 16, v), B = P(h + 16, v); this.kurve(W, 0, A, 1, fest); this.kurve(B, 0, E, 1, fest); paar(A, B, v); };
-      if (n === 2) paar(W, E, 0); else if (n === 4) { ast(-4.4); ast(4.4); } else { const l = P(-h, -4.4), r = P(h, -4.4); this.kurve(W, 0, l, 1, fest); gleis(l, r); this.kurve(r, 0, E, 1, fest); ast(2.2); }
-      b.enden = [W.id, E.id];
-    }
+    for (let i = 0; i < n; i++) { const v = i * 4.4 - vm, l = P(-h, v), r = P(h, v); b.gleise.push(this.kurve(l, 0, r, 1, { fest: true, br: [], halt: b.id }).id); }
+    b.enden = this.endenVon(b);
+  }
+  /** Sortiert die Bahnhofsgleise vom Bahnsteig aus, damit ihre Nummern stimmen. */
+  gleiseOrdnen(b) { const v = id => this.welt.zuLokal(b, this.knoten.get(this.kanten.get(id).a.n).x, this.knoten.get(this.kanten.get(id).a.n).z)[1]; b.gleise.sort((p, q) => v(p) - v(q)); }
+  /** Knoten, an denen Strecken an den Bahnhof anschließen. */
+  endenVon(b) {
+    const l = [], k = new Set(b.gleise), rand = [...b.gleise], da = new Set();
+    while (rand.length) { const e = this.kanten.get(rand.pop()); for (const o of [e.a, e.b]) { const n = this.knoten.get(o.n); for (const id of n.seiten[1 - o.s]) if (this.kanten.get(id).fest && !k.has(id)) { k.add(id); rand.push(id); } if (!da.has(n.id) && !n.seiten[1 - o.s].some(id => this.kanten.get(id).fest)) { da.add(n.id); l.push(n.id); } } }
+    return l.sort((a, b) => a - b);
   }
   /** Entfernt einen eigenen Bahnhof; angeschlossene Strecken bleiben mit offenem Ende stehen. */
   bahnhofWeg(b) {
@@ -102,7 +104,7 @@ export class Netz {
       e.punkte.forEach((p, i) => {
         if (i < 3 || i > e.punkte.length - 4 || p.tunnel) return; // sonst entstehen winzige Reststücke
         const q = Math.hypot(p.x - x, p.z - z);
-        if (q < d) { d = q; best = { art: 'kante', id: e.id, i, s: p.s, x: p.x, y: p.y, z: p.z, fest: e.fest }; }
+        if (q < d) { d = q; best = { art: 'kante', id: e.id, i, s: p.s, x: p.x, y: p.y, z: p.z, fest: e.fest || !!e.x }; }
       });
     }
     return best;
@@ -154,7 +156,7 @@ export class Netz {
     const dist = Math.hypot(nach.x - von.x, nach.z - von.z), plan = { von, nach, ok: false, kosten: 0, punkte: [] };
     if (dist < 7) return { ...plan, grund: 'Zu kurz' };
     if (von.art === 'kante' && nach.art === 'kante' && von.id === nach.id) return { ...plan, grund: 'Gleiches Gleis' };
-    if ((von.art === 'kante' && von.fest) || (nach.art === 'kante' && nach.fest)) return { ...plan, grund: 'Im Bahnhof geht das nicht' };
+    if ((von.art === 'kante' && von.fest) || (nach.art === 'kante' && nach.fest)) return { ...plan, grund: [von, nach].some(o => this.kanten.get(o.id)?.x) ? 'Auf einer Kreuzung geht das nicht' : 'Im Bahnhof geht das nicht' };
     const wege = this.wege(von, nach);
     if (!wege.length) return { ...plan, grund: [von, nach].some(o => this.ansaetze(o)?.length === 0) ? 'Hier passt kein weiteres Gleis an' : 'Kurve zu eng' };
     let erster = null;
@@ -210,10 +212,11 @@ export class Netz {
     }
     return k;
   }
-  hindernis(punkte, von, nach) {
+  hindernis(punkte, von, nach, ohne = null) {
     const nahe = p => {
       const l = [];
       for (const e of this.kanten.values()) {
+        if (ohne?.has(e.id)) continue;
         if (e.box.x0 - 4 > p.x || e.box.x1 + 4 < p.x || e.box.z0 - 4 > p.z || e.box.z1 + 4 < p.z) continue;
         for (const q of e.punkte) if (Math.abs(q.y - p.y) < 4.6 && Math.hypot(q.x - p.x, q.z - p.z) < 3.1) { l.push(e.id); break; }
       }
@@ -260,7 +263,7 @@ export class Netz {
     this.autoSignale(neu[0]);
     return { kanten: neu, ende: b };
   }
-  stelleBei(x, z) { let best = null, d = 1e9; for (const e of this.kanten.values()) if (!e.fest) e.punkte.forEach((p, i) => { const q = Math.hypot(p.x - x, p.z - z); if (q < d && i > 2 && i < e.punkte.length - 3) { d = q; best = { id: e.id, i }; } }); return best; }
+  stelleBei(x, z) { let best = null, d = 1e9; for (const e of this.kanten.values()) if (!e.fest && !e.x) e.punkte.forEach((p, i) => { const q = Math.hypot(p.x - x, p.z - z); if (q < d && i > 2 && i < e.punkte.length - 3) { d = q; best = { id: e.id, i }; } }); return best; }
   teilen(id, i, geteilt) {
     const e = this.kanten.get(id), a = this.knoten.get(e.a.n), b = this.knoten.get(e.b.n), m = e.punkte[i];
     const L = (p, q, t) => ({ x: misch(p.x, q.x, t), z: misch(p.z, q.z, t) }), t = m.t;
@@ -288,7 +291,7 @@ export class Netz {
     this.oberbau.weg(e.id);
   }
   abreissen(id) {
-    const e = this.kanten.get(id);
+    const e = this.kanten.get(id); if (e.x) { const q = this.kanten.get(e.x); if (q) q.x = undefined; }
     for (const o of [e.a, e.b]) {
       const n = this.knoten.get(o.n);
       n.seiten[o.s] = n.seiten[o.s].filter(k => k !== id);
@@ -307,12 +310,18 @@ export class Netz {
     const L = e.laenge, o = r > 0 ? e.b : e.a, n = this.knoten.get(o.n), aus = n.seiten[1 - o.s];
     l = (e.sig ?? []).map(s => ({ s: r > 0 ? s : L - s, art: 'block' }));
     if (e.halt !== undefined) { if (this.hinaus(e, r)) l.push({ s: L - 0.5, art: 'aus' }); }
-    else if (!e.fest && L > 20 && aus.length) { if (aus.some(q => this.kanten.get(q).fest)) l.push({ s: L - 12, art: 'ein' }); else if (aus.length === 2 || n.seiten[o.s].length === 2) { const s = L - Math.max(12, this.grenzzeichen(e, r) + 1.5); if (s > 3) l.push({ s, art: 'block' }); } }
-    l.sort((a, b) => a.s - b.s); m.m.set(k, l);
+    else if (!e.fest && L > 20 && aus.length) { if (aus.some(q => this.kanten.get(q).fest)) { const v = r > 0 ? e.a : e.b; if (this.knoten.get(v.n).seiten[v.s].length === 1 || L > 46) l.push({ s: L - Math.max(12, n.seiten[o.s].length === 2 ? this.grenzzeichen(e, r) + 1.5 : 0), art: 'ein' }); } else if (aus.length === 2 || n.seiten[o.s].length === 2) { const s = L - Math.max(12, this.grenzzeichen(e, r) + 1.5), v = r > 0 ? e.a : e.b; if (s > (this.knoten.get(v.n).seiten[v.s].length > 1 ? 34 : 3)) l.push({ s, art: 'block' }); } }
+    // Niemand darf so halten, dass er in ein kreuzendes Nachbargleis ragt: Signale rücken davor oder entfallen
+    for (const c of this.quer(e.id)) { const u = r > 0 ? c.u0 : L - c.u1, o = r > 0 ? c.u1 : L - c.u0; for (const g of l) if (g.art !== 'aus' && g.s > u - 1.8 && g.s < o + 2) g.s = u - 1.8; }
+    l = l.filter(g => g.s > 2.5 || g.art === 'aus').sort((a, b) => a.s - b.s).filter((g, i, a) => !i || g.s - a[i - 1].s > 4); m.m.set(k, l);
     return l;
   }
   /** So weit vor der Weiche muss ein Zug warten, damit auf dem Nachbargleis ein anderer vorbeikommt. */
   grenzzeichen(e, r) {
+    const c = this.gz?.stand === this.stand ? this.gz.z ??= new Map() : null, key = e.id * 2 + (r > 0 ? 1 : 0); if (c?.has(key)) return c.get(key);
+    const v = this.grenzzeichenRechnen(e, r); c?.set(key, v); return v;
+  }
+  grenzzeichenRechnen(e, r) {
     const o = r > 0 ? e.b : e.a, id = this.knoten.get(o.n).seiten[o.s].find(q => q !== e.id), q = this.kanten.get(id); if (!q) return 0;
     const am = (k, d, ende) => ort(k, ende ? k.laenge - d : d), qe = q.b.n === o.n && q.b.s === o.s; let zu = 0;
     for (let d = 1; d < Math.min(70, e.laenge); d++) {
@@ -373,12 +382,42 @@ export class Netz {
     const k = this.kanten.get(l[i]);
     return { e: k.id, r: k.a.n === n.id && k.a.s === s ? 1 : -1, knoten: n, seite: s, i };
   }
+  /** Stellen, an denen andere Gleise ohne gemeinsamen Knoten zu nah kommen: [{ e, u0, u1, v0, v1 }], u auf dieser, v auf der anderen Kante. */
+  quer(id) {
+    const m = this.qz?.stand === this.stand ? this.qz : this.qz = { stand: this.stand, m: new Map() }; let l = m.m.get(id); if (l) return l;
+    const e = this.kanten.get(id), P = e.punkte; l = [];
+    for (const k of this.kanten.values()) {
+      if (k === e || k.box.x0 - 3 > e.box.x1 || k.box.x1 + 3 < e.box.x0 || k.box.z0 - 3 > e.box.z1 || k.box.z1 + 3 < e.box.z0) continue;
+      if ([k.a.n, k.b.n].some(n => n === e.a.n || n === e.b.n)) continue; // an Weichen regeln das die Knoten
+      const c = { e: k.id, u0: 1e9, u1: -1, v0: 1e9, v1: -1 };
+      for (const p of P) { if (p.x < k.box.x0 - 3 || p.x > k.box.x1 + 3 || p.z < k.box.z0 - 3 || p.z > k.box.z1 + 3) continue; for (const q of k.punkte) if ((p.x - q.x) ** 2 + (p.z - q.z) ** 2 < 9 && Math.abs(p.y - q.y) < 3.6) { c.u0 = Math.min(c.u0, p.s); c.u1 = Math.max(c.u1, p.s); c.v0 = Math.min(c.v0, q.s); c.v1 = Math.max(c.v1, q.s); } }
+      if (c.u1 >= 0) l.push(c);
+    }
+    m.m.set(id, l); return l;
+  }
+  /** Aufschlag für das linke von zwei Gleisen: Züge fahren rechts, wenn sie die Wahl haben. */
+  linksfaktor(e, r) {
+    const m = this.lf?.stand === this.stand ? this.lf : this.lf = { stand: this.stand, m: new Map() }; let l = m.m.get(e.id);
+    if (!l) {
+      let re = 0, li = 0;
+      for (const t of [0.2, 0.5, 0.8]) {
+        const o = ort(e, e.laenge * t); let a = 0, b = 0;
+        for (const k of this.kanten.values()) {
+          if (k === e || k.box.x0 - 7 > o.x || k.box.x1 + 7 < o.x || k.box.z0 - 7 > o.z || k.box.z1 + 7 < o.z) continue;
+          for (const p of k.punkte) { const dx = p.x - o.x, dz = p.z - o.z, quer = -dx * o.tz + dz * o.tx; if (Math.abs(dx * o.tx + dz * o.tz) > 1.1 || Math.abs(quer) < 3.2 || Math.abs(quer) > 6.4 || Math.abs(p.y - o.y) > 2 || Math.abs(p.tx * o.tx + p.tz * o.tz) < 0.96) continue; if (quer > 0) a = 1; else b = 1; }
+        }
+        re += a / 3; li += b / 3;
+      }
+      m.m.set(e.id, l = [1 + (re > li ? re * 0.9 : Math.min(re, li) * 0.4), 1 + (li > re ? li * 0.9 : Math.min(re, li) * 0.4)]);
+    }
+    return l[r > 0 ? 0 : 1];
+  }
   /** Kürzester Weg; frei(kante, richtung) und freiKnoten(knoten, von, nach) schließen besetzte Teile aus. */
   weg(starts, ziele, frei, freiKnoten = () => true) {
     // Dijkstra über (Kante, Fahrtrichtung).
     const best = new Map(), offen = [];
-    const rein = (key, d, von, seg) => { if (!best.has(key) || best.get(key).d > d) { best.set(key, { d, von, seg, zu: false }); offen.push([d, key]); } };
-    for (const s of starts) rein(s.e * 2 + (s.r > 0 ? 1 : 0), s.d, null, { e: s.e, r: s.r, start: s });
+    const rein = (key, d, von, seg, lang) => { if (!best.has(key) || best.get(key).d > d) { best.set(key, { d, lang, von, seg, zu: false }); offen.push([d, key]); } };
+    for (const s of starts) rein(s.e * 2 + (s.r > 0 ? 1 : 0), s.d, null, { e: s.e, r: s.r, start: s }, s.d);
     while (offen.length) {
       offen.sort((a, b) => b[0] - a[0]);
       const [d, key] = offen.pop(), b = best.get(key);
@@ -387,13 +426,13 @@ export class Netz {
       if (b.von !== null && ziele.has(b.seg.e)) {
         const l = [];
         for (let q = b; q; q = q.von === null ? null : best.get(q.von)) l.unshift(q.seg);
-        return { start: l[0].start, weg: l.slice(1).map(({ e, r }) => ({ e, r })), laenge: d };
+        return { start: l[0].start, weg: l.slice(1).map(({ e, r }) => ({ e, r })), laenge: b.lang, kosten: d };
       }
       const e = this.kanten.get(b.seg.e), o = b.seg.r > 0 ? e.b : e.a, n = this.knoten.get(o.n);
       for (const id of n.seiten[1 - o.s]) {
         const k = this.kanten.get(id), r = k.a.n === n.id && k.a.s === 1 - o.s ? 1 : -1;
         if (!frei(id, r) || !freiKnoten(n.id, b.seg.e, id)) continue;
-        rein(id * 2 + (r > 0 ? 1 : 0), d + k.laenge, key, { e: id, r });
+        rein(id * 2 + (r > 0 ? 1 : 0), d + k.laenge * this.linksfaktor(k, r), key, { e: id, r }, b.lang + k.laenge);
       }
     }
     return null;
@@ -419,7 +458,7 @@ export class Netz {
     return {
       nr: this.nr,
       kn: [...this.knoten.values()].map(n => [n.id, r(n.x), r(n.y), r(n.z), n.w, n.seiten, n.stellung, n.fest ? 1 : 0]),
-      ka: [...this.kanten.values()].map(e => [e.id, e.a.n, e.a.s, e.b.n, e.b.s, r(e.p1.x), r(e.p1.z), r(e.p2.x), r(e.p2.z), this.bruecken(e), e.fest ? 1 : 0, e.halt ?? -1, this.laeufe(e.punkte, 'tunnel'), (e.sig ?? []).map(v => Math.round(v * 10) / 10)]),
+      ka: [...this.kanten.values()].map(e => [e.id, e.a.n, e.a.s, e.b.n, e.b.s, r(e.p1.x), r(e.p1.z), r(e.p2.x), r(e.p2.z), this.bruecken(e), e.fest ? 1 : 0, e.halt ?? -1, this.laeufe(e.punkte, 'tunnel'), (e.sig ?? []).map(v => Math.round(v * 10) / 10), ...(e.x ? [e.x] : [])]),
     };
   }
   laden(d) {
@@ -427,8 +466,8 @@ export class Netz {
     this.knoten.clear();
     this.nr = d.nr;
     for (const [id, x, y, z, w, seiten, stellung, fest] of d.kn) this.knoten.set(id, { id, x, y, z, w, seiten, stellung, fest: !!fest });
-    for (const [id, an, as, bn, bs, x1, z1, x2, z2, br, fest, halt, tu, sig] of d.ka)
-      this.kanteFertig({ id, a: { n: an, s: as }, b: { n: bn, s: bs }, p1: { x: x1, z: z1 }, p2: { x: x2, z: z2 }, br, tu, sig: sig ?? [], fest: !!fest, ...(halt >= 0 ? { halt } : {}) });
+    for (const [id, an, as, bn, bs, x1, z1, x2, z2, br, fest, halt, tu, sig, x] of d.ka)
+      this.kanteFertig({ id, a: { n: an, s: as }, b: { n: bn, s: bs }, p1: { x: x1, z: z1 }, p2: { x: x2, z: z2 }, br, tu, sig: sig ?? [], fest: !!fest, ...(halt >= 0 ? { halt } : {}), ...(x ? { x } : {}) });
     this.welt.anpassen(null, { x0: -1e9, x1: 1e9, z0: -1e9, z1: 1e9 });
     for (const e of this.kanten.values()) this.zeichnen(e);
   }
