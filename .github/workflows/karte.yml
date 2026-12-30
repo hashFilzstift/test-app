@@ -1,7 +1,12 @@
 # Lädt die Kartendaten für Schmalspurtal: Bahn, Gewässer, Wald und Orte aus OpenStreetMap, Höhen aus Copernicus GLO-30.
 # Wird nur von Hand gestartet. Das Ergebnis liegt als Vorab-Release "karte-roh" bereit und wird mit schmalspurtal/karte/aufbereiten.py verkleinert.
 name: Kartendaten laden
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+    inputs:
+      teil:
+        description: 'alles oder decke (nur Wald, Siedlung und Industrie)'
+        default: alles
 permissions:
   contents: write
 jobs:
@@ -21,12 +26,12 @@ jobs:
       - name: OpenStreetMap-Daten laden
         if: always()
         run: |
-          mkdir -p roh && cd roh && python3 ../schmalspurtal/karte/laden.py && ls -l
+          mkdir -p roh && cd roh && python3 ../schmalspurtal/karte/laden.py ${{ inputs.teil }} && ls -l
       - name: Ablegen
         if: always()
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release delete karte-roh --yes --cleanup-tag || true
+          gh release view karte-roh > /dev/null && gh release upload karte-roh roh/* --clobber && exit 0
           gh release create karte-roh roh/* --prerelease --latest=false --title "Rohdaten der Karte" \
             --notes "© OpenStreetMap-Mitwirkende (ODbL 1.0), geladen über Overpass. Höhen: Copernicus DEM GLO-30, © DLR e.V. 2010-2014 und © Airbus Defence and Space GmbH 2014-2018, bereitgestellt im Rahmen von COPERNICUS durch die Europäische Union und die ESA."
