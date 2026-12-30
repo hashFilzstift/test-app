@@ -3,6 +3,7 @@ import { klemme } from './form.js';
 import { DECKE } from './erde.js';
 
 const $ = id => document.getElementById(id), SCHRIFT = '"DIN Alternate","Bahnschrift","Avenir Next",system-ui,sans-serif';
+const ROST = '#b08a72';
 export const FARBEN = { draht: '#c8231b', diesel: '#27313f', schmal: '#d97a00' };
 const BODEN = { [DECKE.feld]: [226, 226, 190], [DECKE.wald]: [172, 199, 148], [DECKE.ort]: [214, 203, 194], [DECKE.werk]: [203, 193, 204], [DECKE.tagebau]: [226, 203, 160], [DECKE.heide]: [206, 188, 164], [DECKE.gruen]: [212, 217, 186], [DECKE.gleisfeld]: [208, 203, 200] };
 const MIN = 0.0012, MAX = 4, GENAU = 0.045; // Bildpunkte je Meter; ab GENAU erscheint jedes einzelne Gleis
@@ -43,13 +44,13 @@ export class Karte {
   linie(P, zu = false) { const g = this.g, m = this.m; let vx = 1e9, vy = 1e9; P.forEach((p, i) => { const x = (p.x - this.x) * m + this.hb, y = (p.z - this.z) * m + this.hh; if (i && i < P.length - 1 && Math.abs(x - vx) + Math.abs(y - vy) < 1.6) return; i ? g.lineTo(x, y) : g.moveTo(x, y); vx = x; vy = y; }); if (zu) g.closePath(); }
   /** Jedes Gleis im Bild, dazu Bahnsteige und Bahnhofsgebäude; wie auf OpenRailwayMap nach Oberleitung gefärbt. */
   gleisplan(x0, z0, x1, z1) {
-    const g = this.g, m = this.m, G = this.sp.gleise, X = G.X, Z = G.Z, T = new Map();
+    const sp = this.sp, g = this.g, m = this.m, G = sp.gleise, X = G.X, Z = G.Z, T = new Map();
     if (m > 0.12) { for (const b of this.sp.land.bauten) { if (b.x + b.r < x0 || b.x - b.r > x1 || b.z + b.r < z0 || b.z - b.r > z1) continue; g.beginPath(); this.linie(b.P, b.art !== 1); if (b.art === 1) { g.strokeStyle = '#8f8a80'; g.lineWidth = Math.max(1.5, 2.8 * m); g.stroke(); } else { g.fillStyle = b.art === 0 ? '#aaa59a' : b.art === 4 ? '#c9c4b8' : b.art === 5 ? '#d9cfc6' : '#b5654a'; g.fill(); } } }
-    for (const i of G.im(x0, z0, x1, z1)) { const e = G.kanten[G.wem[i]], k = (e.spur < 1.3 ? 'schmal' : e.draht ? 'draht' : 'diesel') + (e.kl < 2 ? 1 : 0) + (e.tunnel ? 't' : ''); let l = T.get(k); if (!l) T.set(k, l = []); l.push(i); }
-    g.lineCap = 'round'; for (const haupt of ['0', '1']) for (const [k, l] of T) { if (!k.includes(haupt)) continue; g.strokeStyle = FARBEN[k.replace(/[01]t?$/, '')]; g.globalAlpha = haupt === '1' ? 1 : 0.62; g.lineWidth = Math.max(haupt === '1' ? 1.5 : 0.8, Math.min(5, m * 1.7)); g.setLineDash(k.endsWith('t') ? [6, 6] : []); g.beginPath(); for (const i of l) { g.moveTo((X[i] - this.x) * m + this.hb, (Z[i] - this.z) * m + this.hh); g.lineTo((X[i + 1] - this.x) * m + this.hb, (Z[i + 1] - this.z) * m + this.hh); } g.stroke(); } g.globalAlpha = 1; g.setLineDash([]);
+    for (const i of G.im(x0, z0, x1, z1)) { const e = G.kanten[G.wem[i]], k = (e.spur < 1.3 ? 'schmal' : e.draht ? 'draht' : 'diesel') + (e.kl < 2 ? 1 : 0) + (sp.bahn.an[e.id] < 2 ? 'x' : '') + (e.tunnel ? 't' : ''); let l = T.get(k); if (!l) T.set(k, l = []); l.push(i); }
+    g.lineCap = 'round'; for (const eigen of [false, true]) for (const haupt of ['0', '1']) for (const [k, l] of T) { if (!k.includes(haupt) || k.includes('x') === eigen) continue; g.strokeStyle = eigen ? FARBEN[k.replace(/[01]x?t?$/, '')] : ROST; g.globalAlpha = (haupt === '1' ? 1 : 0.62) * (eigen ? 1 : 0.7); g.lineWidth = Math.max(haupt === '1' ? 1.5 : 0.8, Math.min(5, m * 1.7)); g.setLineDash(k.endsWith('t') ? [6, 6] : []); g.beginPath(); for (const i of l) { g.moveTo((X[i] - this.x) * m + this.hb, (Z[i] - this.z) * m + this.hh); g.lineTo((X[i + 1] - this.x) * m + this.hb, (Z[i + 1] - this.z) * m + this.hh); } g.stroke(); } g.globalAlpha = 1; g.setLineDash([]);
   }
   zeichnen() {
-    const B = innerWidth, H = innerHeight, D = Math.min(devicePixelRatio || 1, 2), sp = this.sp, wahl = sp.markiert, jetzt = [this.x, this.z, this.m, B, H, D, wahl?.id, wahl?.name].join(); if (jetzt === this.alt) return; this.alt = jetzt;
+    const B = innerWidth, H = innerHeight, D = Math.min(devicePixelRatio || 1, 2), sp = this.sp, wahl = sp.markiert, jetzt = [this.x, this.z, this.m, B, H, D, wahl?.id, wahl?.name, sp.bahn.nr, sp.vorschau?.length, sp.leitung.zuege.map(z => Math.round(z.s * this.m)).join('/')].join(); if (jetzt === this.alt) return; this.alt = jetzt;
     const g = this.g, m = this.m, L = sp.land, S = sp.strecken; this.hb = B / 2; this.hh = H / 2; if (this.c.width !== Math.round(B * D) || this.c.height !== Math.round(H * D)) { this.c.width = Math.round(B * D); this.c.height = Math.round(H * D); }
     g.setTransform(D, 0, 0, D, 0, 0); g.fillStyle = '#dfe3d4'; g.fillRect(0, 0, B, H); g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high'; this.relief ??= this.grund();
     const [x0, z0] = this.welt(0, 0), [x1, z1] = this.welt(B, H), q = L.hoehen, [bx, by] = this.bild(q.x0, q.z0); g.drawImage(this.relief, bx, by, q.b * q.s * m, q.h * q.s * m);
@@ -61,7 +62,9 @@ export class Karte {
     // Trassen: weißer Rand, dann nach Art gefärbt; zweigleisige dicker
     if (m >= GENAU) this.gleisplan(x0, z0, x1, z1);
     const da = (m >= GENAU ? [] : S.kanten).filter(e => e.x1 > x0 && e.x0 < x1 && e.z1 > z0 && e.z0 < z1), dick = klemme(m * 70, 0.55, 1.5);
-    for (const rand of [true, false]) for (const art of ['diesel', 'draht', 'schmal']) for (const gl of [1, 2]) { const l = da.filter(e => (e.schmal ? 'schmal' : e.draht ? 'draht' : 'diesel') === art && e.gleise === gl); if (!l.length) continue; g.strokeStyle = rand ? '#ffffffcc' : FARBEN[art]; g.lineWidth = (gl > 1 ? 3.6 : 2.1) * dick + (rand ? 2.4 : 0); g.beginPath(); for (const e of l) this.linie(e.P); g.stroke(); }
+    // Fremde Strecken blass und rostfarben, eigene kräftig, im Bau gestrichelt
+    for (const st of [0, 1, 2]) for (const rand of [true, false]) for (const art of ['diesel', 'draht', 'schmal']) for (const gl of [1, 2]) { const l = da.filter(e => sp.bahn.kStand[e.id] === st && (e.schmal ? 'schmal' : e.draht ? 'draht' : 'diesel') === art && (e.gleise > 1 ? 2 : 1) === gl); if (!l.length || rand && !st) continue; g.strokeStyle = rand ? '#ffffffe6' : st ? FARBEN[art] : art === 'schmal' ? '#c99a62' : ROST; g.globalAlpha = st ? 1 : 0.85; g.setLineDash(st === 1 && !rand ? [7, 5] : []); g.lineWidth = Math.max(st ? gl > 1 ? 4.6 : 3.6 : 0, (gl > 1 ? 3.4 : 2.1) * dick * (st ? 1.35 : 0.8)) + (rand ? 3 : 0); g.beginPath(); for (const e of l) this.linie(e.P); g.stroke(); } g.globalAlpha = 1; g.setLineDash([]);
+    if (sp.vorschau) { g.strokeStyle = '#ffd23f'; g.lineWidth = 8; g.globalAlpha = 0.6; g.beginPath(); for (const i of sp.vorschau) this.linie(S.kanten[i].P); g.stroke(); g.globalAlpha = 1; }
     if (wahl && wahl.P) { g.strokeStyle = '#ffd23f'; g.lineWidth = 11; g.globalAlpha = 0.5; g.beginPath(); this.linie(wahl.P); g.stroke(); g.globalAlpha = 1; }
     // Bahnhöfe: wichtige zuerst, Namen nur wo Platz ist
     this.punkte = []; const belegt = [], frei = r => !belegt.some(b => b[0] < r[2] && b[2] > r[0] && b[1] < r[3] && b[3] > r[1]); g.textAlign = 'center'; g.textBaseline = 'middle';
@@ -70,12 +73,15 @@ export class Karte {
     for (const [x, y, n] of [...sicht].reverse()) { const r = n === wahl ? 8 : n.wert < 3 ? 5.5 : m > 0.009 || n.wert < 4.6 ? 4 : 2.6; g.fillStyle = n === wahl ? '#ffd23f' : '#fbfaf6'; g.strokeStyle = '#0f3d7a'; g.lineWidth = r > 3 ? 2.4 : 1.4; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill(); g.stroke(); }
     for (const [x, y, n] of sicht) { const gross = n.wert < 3 || n === wahl, p = gross ? 14 : 12; g.font = `bold ${p}px ${SCHRIFT}`; const b = g.measureText(n.name).width / 2 + 6, r = [x - b, y - 12 - p, x + b, y - 6]; if (!frei(r) && n !== wahl) { if (m > 0.009 || n.wert < 4) this.punkte.push([x, y, n]); continue; } belegt.push(r); this.punkte.push([x, y, n]); g.fillStyle = '#0f3d7a'; g.beginPath(); g.roundRect(r[0], r[1], b * 2, p + 5, 3); g.fill(); g.fillStyle = '#fff'; g.fillText(n.name, x, r[1] + (p + 5) / 2 + 0.5); }
     if (m > 0.0045) { g.font = `italic 13px ${SCHRIFT}`; g.fillStyle = '#1d5b86'; for (const s of L.seen) if (s.name && (s.x1 - s.x0) * m > 60) { const [x, y] = this.bild((s.x0 + s.x1) / 2, (s.z0 + s.z1) / 2), b = g.measureText(s.name).width / 2, r = [x - b, y - 8, x + b, y + 8]; if (frei(r)) { belegt.push(r); g.fillText(s.name, x, y); } } }
+    // Züge
+    this.zugPunkte = []; for (const z of sp.leitung.zuege) { const p = z.mitte([]), [x, y] = this.bild(p[0], p[2]); if (x < -20 || y < -20 || x > B + 20 || y > H + 20) continue; this.zugPunkte.push([x, y, z]); g.fillStyle = z.farbe; g.strokeStyle = '#fff'; g.lineWidth = 2; g.beginPath(); g.roundRect(x - 9, y - 6, 18, 12, 4); g.fill(); g.stroke(); }
     // Blickpunkt der 3D-Ansicht
     if (sp.laeuft) { const k = sp.kam, [x, y] = this.bild(k.x, k.z); g.save(); g.translate(x, y); g.rotate(-k.dreh); g.fillStyle = '#ffd23f'; g.strokeStyle = '#14243c'; g.lineWidth = 1.5; g.beginPath(); g.moveTo(0, -13); g.lineTo(8, 8); g.lineTo(0, 3); g.lineTo(-8, 8); g.closePath(); g.fill(); g.stroke(); g.restore(); }
     let l = 10; while (l * m < 60) l *= l.toString()[0] === '2' ? 2.5 : 2; const s = l * m; $('k-mass').style.width = s + 'px'; $('k-mass').textContent = l >= 1000 ? (l / 1000).toLocaleString('de-DE') + ' km' : l + ' m';
   }
   tippen(x, y) {
     let best = null, d = 26; for (const p of this.punkte ?? []) { const q = Math.min(Math.hypot(p[0] - x, p[1] - y), Math.abs(p[0] - x) < 34 && y < p[1] && y > p[1] - 30 ? 22 : 99); if (q < d) { d = q; best = p[2]; } }
+    for (const [a, b, z] of this.zugPunkte ?? []) if (Math.hypot(a - x, b - y) < Math.min(d, 20)) return this.sp.zeigeZug(z);
     if (best) return this.sp.zeigeHalt(best);
     const [a, b] = this.welt(x, y), e = this.sp.strecken.bei(a, b, 14 / this.m); if (e) return this.sp.zeigeAbschnitt(e);
     this.sp.zeigeStelle(a, b);

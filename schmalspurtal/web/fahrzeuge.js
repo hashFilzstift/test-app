@@ -1,0 +1,180 @@
+// Fahrzeuge in Originalgröße, selbst im Code modelliert: Form und Farben angelehnt, ohne Logos und Schriftzüge. Die „Flotte“ zeichnet alle Züge gebündelt.
+import * as THREE from 'three';
+import { Form } from './form.js';
+import { stoffFlotte, vertreten } from './stoffe.js';
+import { U } from './ursprung.js';
+
+const SCHWARZ = '#1b1e21', EISEN = '#33373a', BLANK = '#b9bcbe', W = '#ffffff', ROT = '#a3231b', MESSING = '#d9b45c', GLAS = '#10161b';
+const ZUGLICHT = new THREE.Color().setRGB(0.0025, 0.07, 0.085); // brennt nachts immer
+const kreisbogen = (b, y0, h, n = 10) => Array.from({ length: n + 1 }, (_, i) => { const w = Math.PI * i / n; return [Math.cos(w) * b, y0 + Math.sin(w) ** 0.8 * h]; });
+/** Querschnitt [(z, y)] längs x gezogen. */
+const laengs = (f, P, x0, x1, c) => f.platte(P.map(([z, y]) => [-z, y]), [], x1 - x0, (x0 + x1) / 2, 0, 0, c, Math.PI / 2);
+/** Seitenansicht [(x, y)] quer gezogen, Breite b. */
+const quer = (f, P, b, c) => f.platte(P, [], b, 0, 0, 0, c);
+function puffer(f, x, y = 1.05, z = 0.875) { const s = Math.sign(x); f.mit('guss'); for (const q of [-z, z]) f.rohr(x + s * 0.24, y, q, 0.13, 0.5, EISEN, 'x', 0.11, 12).rohr(x + s * 0.52, y, q, 0.25, 0.05, SCHWARZ, 'x', 0.25, 16); f.box(x + s * 0.2, y - 0.12, 0, 0.42, 0.2, 0.12, EISEN); f.leitung([[x + s * 0.05, y - 0.1, 0.35], [x + s * 0.25, y - 0.45, 0.38], [x + s * 0.4, y - 0.5, 0.36]], 0.03, SCHWARZ, 5, 8); }
+function lampen(f, x, y, z, s, c = '#ffe9b8') { for (const q of [-z, z]) { f.mit('guss').rohr(x, y, q, 0.13, 0.06, SCHWARZ, 'x', 0.13, 14).mit('licht').rohr(x + s * 0.035, y, q, 0.095, 0.02, c, 'x', 0.095, 14); } }
+
+/** Siemens ER20: Diesellok mit geneigter Front. */
+function er20(k) {
+  const f = new Form('lack'), A = k === 1 ? { rumpf: '#d3d2cc', band: '#2b49a5', dach: '#a9a59c', unten: '#d3d2cc', strich: '#e2b01e', nase: '#cfd1d0', streif: '#ecd21d' } : { rumpf: '#2b45a6', band: '#26357f', dach: '#8b8f93', unten: '#2b45a6', strich: '#c9952c', nase: '#eceae4' }, B = 1.47;
+  quer(f, [[-9, 1.12], [9, 1.12], [9.12, 2.0], [8.42, 3.52], [7.85, 3.78], [-7.85, 3.78], [-8.42, 3.52], [-9.12, 2.0]], B * 2, A.rumpf);
+  f.mit('stahl'); laengs(f, kreisbogen(B - 0.1, 3.74, 0.46), -7.8, 7.8, A.dach); for (const s of [-1, 1]) quer(f, [[s * 7.75, 3.7], [s * 8.4, 3.5], [s * 7.75, 4.02]], B * 1.5, A.dach);
+  f.mit('stahl').box(0, 0.72, 0, 17.8, 0.42, 2.5, '#3a3f43').mit('guss').rund(0, 0.28, 0, 4.6, 0.72, 2.6, '#2c3033', 0.12);
+  for (const s of [-1, 1]) {
+    f.mit('lack').box(0, 1.98, s * (B + 0.004), 13.2, 1.24, 0.012, A.band).box(0, 1.17, s * (B + 0.006), 17.9, 0.09, 0.014, A.strich);
+    // Lüftergitter, Türen, Seitenfenster
+    f.mit('guss'); for (const x of [-4.6, -3.1, 3.6]) { f.box(x, 2.1, s * (B + 0.012), 1.3, 1.0, 0.02, '#4a5057'); for (let i = 0; i < 7; i++) f.box(x, 2.15 + i * 0.135, s * (B + 0.026), 1.24, 0.05, 0.02, '#2f3439'); }
+    for (const e of [-1, 1]) { f.mit('fenster').box(e * 7.55, 2.45, s * (B + 0.012), 0.62, 0.72, 0.02, ZUGLICHT).mit('lack').box(e * 6.62, 1.25, s * (B + 0.012), 0.66, 2.1, 0.02, A.rumpf).mit('fenster').box(e * 6.62, 2.45, s * (B + 0.024), 0.46, 0.7, 0.016, GLAS).mit('stahl').rohr(e * 6.18, 2.0, s * (B + 0.07), 0.02, 1.5, BLANK, 'y', 0.02, 6).rohr(e * 7.05, 2.0, s * (B + 0.07), 0.02, 1.5, BLANK, 'y', 0.02, 6).mit('guss').box(e * 6.62, 0.45, s * 1.38, 0.6, 0.06, 0.2, EISEN).box(e * 6.62, 0.8, s * 1.38, 0.6, 0.06, 0.2, EISEN); }
+  }
+  for (const s of [-1, 1]) {
+    // Stirn: große geneigte Scheibe, helle Maske, Lampen
+    const P = (x, y, z) => [s * x, y, z], v = (a, b, c, d, F) => s > 0 ? f.viereck(b, a, d, c, F) : f.viereck(a, b, c, d, F);
+    f.mit('fenster'); v(P(8.96, 2.42, -1.24), P(8.96, 2.42, 1.24), P(8.5, 3.42, 1.18), P(8.5, 3.42, -1.18), GLAS); f.mit('lack'); v(P(9.075, 1.35, -1.2), P(9.075, 1.35, 1.2), P(9.13, 1.98, 1.2), P(9.13, 1.98, -1.2), A.nase); v(P(9.15, 1.98, -1.25), P(9.15, 1.98, 1.25), P(8.98, 2.36, 1.25), P(8.98, 2.36, -1.25), A.streif ?? A.nase);
+    f.mit('guss').box(s * 9.0, 0.5, 0, 0.16, 0.62, 2.7, '#2f3337'); lampen(f, s * 9.13, 1.58, 0.86, s); f.mit('licht').rohr(s * 8.44, 3.6, 0, 0.1, 0.04, '#ffe9b8', 'x', 0.1, 12); puffer(f, s * 9.06);
+    f.mit('stahl').koerper(new THREE.BoxGeometry(0.03, 0.03, 1.0), s * 8.93, 2.62, 0.5, SCHWARZ, 0.5, 0, 0).koerper(new THREE.BoxGeometry(0.03, 0.03, 1.0), s * 8.93, 2.62, -0.5, SCHWARZ, -0.5, 0, 0);
+  }
+  f.mit('stahl').rund(-1.2, 4.1, 0, 3.2, 0.2, 1.5, '#6d7175', 0.05).rund(3.4, 4.1, 0, 2.2, 0.18, 1.6, '#6d7175', 0.05).mit('guss').rohr(1.2, 4.28, 0, 0.22, 0.3, '#3a3f43', 'y', 0.2, 14);
+  return f.geometrie();
+}
+
+/** Stirn eines Steuerwagens (Blick nach −x) aus Ringen [x, y, halbe Breite vorn, halbe Breite an der Seite, Eckentiefe] mit gerundeten Ecken; farbe(i, vorn) je Ring. */
+function stirn(f, R, xb, farbe) {
+  const ring = ([x, y, b, B, c]) => { const h = [[xb, B], [x + c, B], [x + c * 0.42, b + (B - b) * 0.78], [x + c * 0.1, b + (B - b) * 0.36], [x, b]]; return [...h, ...h.map(([p, q]) => [p, -q]).reverse()].map(([p, q]) => [p, y, q]); }, P = R.map(ring);
+  for (let i = 0; i + 1 < R.length; i++) for (let j = 0; j < 9; j++) { const [art, c] = farbe(i, j > 0 && j < 8); f.mit(art).viereck(P[i][j + 1], P[i][j], P[i + 1][j], P[i + 1][j + 1], c); }
+  const [x, y, b, B] = R.at(-1); f.viereck([x, y, b], [xb, y, B], [xb, y, -B], [x, y, -b], farbe(R.length - 2, true)[1]);
+  /** Fläche auf der Stirn zwischen zwei Höhen, d Meter davor. */
+  return (art, y0, y1, a0, b0, a1, b1, c, d = 0.012) => { const at = y => { let k = 0; while (k < R.length - 2 && y > R[k + 1][1]) k++; const p = R[k], q = R[k + 1]; return p[0] + (q[0] - p[0]) * (y - p[1]) / (q[1] - p[1]) - d; }; f.mit(art).viereck([at(y0), y0, a0], [at(y0), y0, b0], [at(y1), y1, b1], [at(y1), y1, a1], c); };
+}
+const ZIFFERN = { R: '110101110101101', E: '111100110100111', 6: '011100111101111' };
+/** Zugzielanzeige aus Leuchtpunkten: „RE 6“. */
+function anzeige(platz, y0, y1, farbe) { const h = (y1 - y0) / 5, w = h * 0.95; [['R', -5], ['E', -1], ['6', 4]].forEach(([z, s]) => { for (let i = 0; i < 15; i++) if (ZIFFERN[z][i] === '1') { const y = y1 - h * (Math.floor(i / 3) + 1), q = (s + i % 3) * w; platz('licht', y + h * 0.1, y + h * 0.9, q, q + w * 0.9, q, q + w * 0.9, farbe, 0.03); } }); }
+const bogenBreite = (b, y0, h, y) => y <= y0 ? b : b * Math.cos(Math.asin(Math.min(1, ((y - y0) / h) ** 1.25)));
+
+/** Drehgestellwagen 26,4 m: Fensterband, Türen, Dach. */
+function rumpf(f, L, A, kopf = 0) {
+  const B = 1.41, h = L / 2, m = kopf / 2, l = L - kopf; f.mit('lack').box(m, 1.02, 0, l, 0.93, B * 2, A.unten).box(m, 1.95, 0, l, 1.12, B * 2 - 0.02, A.band).box(m, 3.07, 0, l, 0.2, B * 2, A.oben).mit('stahl'); laengs(f, kreisbogen(B, 3.24, 0.8), -h + kopf, h, A.dach);
+  f.mit('stahl').box(0, 0.7, 0, L - 0.6, 0.34, 2.3, '#3b3f42').mit('guss'); for (const [x, l, w] of [[-3.4, 2.2, 1.9], [0.4, 1.6, 2.1], [3.6, 2.6, 1.8]]) f.rund(x, 0.32, 0, l, 0.5, w, '#2c3033', 0.05);
+  for (const s of kopf ? [1] : [-1, 1]) { f.mit('guss').box(s * (h + 0.1), 1.0, 0, 0.24, 2.5, 1.5, SCHWARZ); puffer(f, s * h, 1.05, 0.875); }
+  return B;
+}
+function fenster(f, B, X, y, b, h, rahmen) { for (const s of [-1, 1]) for (const x of X) { if (rahmen) f.mit('stahl').box(x, y - 0.05, s * (B + 0.004), b + 0.1, h + 0.1, 0.014, rahmen); f.mit('fenster').box(x, y, s * (B + 0.012), b, h, 0.014, ZUGLICHT); } }
+function tuer(f, B, x, y0, b, h, c, fensterH = 0.8) { for (const s of [-1, 1]) { f.mit('lack').box(x, y0, s * (B + 0.008), b, h, 0.02, c); for (const q of [-1, 1]) f.mit('fenster').box(x + q * b / 4, y0 + h - fensterH - 0.2, s * (B + 0.02), b * 0.3, fensterH, 0.014, ZUGLICHT); f.mit('guss').box(x, y0, s * (B + 0.02), 0.03, h, 0.012, SCHWARZ).box(x, y0 - 0.5, s * (B - 0.12), b * 0.85, 0.05, 0.26, EISEN); } }
+const ALT = { unten: '#c9cbc9', band: '#2c49a3', oben: '#c9cbc9', dach: '#a5a6a5' }, GELB = '#e8c51c';
+/** Abteilwagen der Reichsbahn aus den 1980er Jahren in der Farbgebung des RE 6. */
+function abteil() { const f = new Form(), L = 26.1, B = rumpf(f, L, ALT); fenster(f, B, Array.from({ length: 11 }, (_, i) => -9.6 + i * 1.92), 2.05, 1.32, 0.92, '#d9dbd9'); for (const s of [-1, 1]) tuer(f, B, s * 12.25, 1.1, 0.95, 2.1, GELB); f.mit('stahl'); for (const x of [-9, -5, -1, 3, 7, 10]) f.rund(x, 3.98, 0, 0.5, 0.14, 0.5, '#77736c', 0.04); return f.geometrie(); }
+/** Steuerwagen dazu: Mitteleinstiege und Führerstand am Zugende (−x). */
+function steuer() {
+  const f = new Form(), L = 26.1, n = -L / 2, B = rumpf(f, L, ALT, 1.85), xb = n + 1.88, H = '#c3cad0', U = '#8f969b', br = y => bogenBreite(1.41, 3.24, 0.8, y);
+  fenster(f, B, [-9.3, -7.6, -3.4, -1.7, 0, 1.7, 3.4, 7.4, 9.1, 10.8], 2.05, 1.3, 0.92, '#d9dbd9'); for (const x of [-5.5, 5.4]) tuer(f, B, x, 0.95, 1.5, 2.25, GELB);
+  // Wittenberger Kopf: unten fast senkrecht, ab dem gelben Streifen nach hinten geneigt, gerundete Ecken, oben die Zugzielanzeige
+  const R = [[n + 0.06, 0.92, 1.12, B, 0.34], [n - 0.05, 1.62, 1.14, B, 0.34], [n - 0.08, 1.95, 1.14, B, 0.34], [n + 0.42, 3.17, 1.12, B, 0.36], [n + 0.56, 3.5, 1.02, br(3.5), 0.4], [n + 0.8, 3.72, 0.86, br(3.72), 0.45], [n + 1.2, 3.9, 0.62, br(3.9), 0.4], [xb - 0.05, 4.02, 0.2, br(4.02), 0.03]];
+  const p = stirn(f, R, xb, (i, vorn) => i < 1 ? ['lack', vorn ? U : ALT.unten] : i < 4 ? ['lack', vorn ? H : ALT.unten] : ['stahl', i === 4 ? H : ALT.dach]);
+  p('lack', 1.64, 1.94, -1.13, 1.13, -1.13, 1.13, '#ecd21d'); p('guss', 2.36, 3.13, -1.12, 1.12, -1.08, 1.08, '#3c4247', 0.01); for (const s of [-1, 1]) { const q = [s * 0.035, s * 1.07, s * 0.035, s * 1.03]; p('fenster', 2.42, 3.08, Math.min(q[0], q[1]), Math.max(q[0], q[1]), Math.min(q[2], q[3]), Math.max(q[2], q[3]), GLAS, 0.022); }
+  p('guss', 3.2, 3.47, -1.06, 1.06, -0.98, 0.98, '#15181b', 0.014); anzeige(p, 3.24, 3.43, '#ff9a2e');
+  f.mit('guss'); for (const s of [-1, 1]) f.leitung([[n + 0.06, 2.3, s * 0.18], [n + 0.08, 2.4, s * 0.45], [n + 0.13, 2.52, s * 0.88]], 0.016, SCHWARZ, 5, 6); f.rohr(n + 0.0, 2.16, 0, 0.12, 0.05, U, 'x', 0.12, 16).rohr(n - 0.03, 2.16, 0, 0.085, 0.03, '#2a2f33', 'x', 0.085, 16);
+  for (const s of [-1, 1]) f.box(n - 0.02, 2.13, s * 0.3, 0.06, 0.12, 0.09, '#d5d8da');
+  for (const s of [-1, 1]) { f.mit('guss').rohr(n - 0.03, 1.36, s * 0.98, 0.13, 0.08, '#d5d8da', 'x', 0.13, 16).rohr(n - 0.03, 1.36, s * 0.7, 0.115, 0.08, '#d5d8da', 'x', 0.115, 16).rohr(n - 0.075, 1.36, s * 0.98, 0.095, 0.02, '#7a1712', 'x', 0.095, 14).mit('licht').rohr(n - 0.075, 1.36, s * 0.7, 0.085, 0.02, '#ffe9b8', 'x', 0.085, 14); } f.mit('licht').rohr(n + 0.62, 3.6, 0, 0.07, 0.04, '#ffe9b8', 'x', 0.07, 12);
+  f.mit('stahl').box(n + 0.14, 0.38, 0, 0.16, 0.56, 2.5, '#9aa1a5').mit('guss').box(n - 0.02, 0.88, 0, 0.3, 0.1, 1.1, EISEN); for (const s of [-1, 1]) f.box(n - 0.06, 1.12, s * 0.98, 0.3, 0.03, 0.42, '#7c8388').box(n + 0.12, 0.42, s * 1.18, 0.34, 0.04, 0.24, EISEN);
+  for (const s of [-1, 1]) f.mit('guss').box(n + 1.22, 1.96, s * (B + 0.004), 0.62, 1.12, 0.014, '#3c4247').mit('fenster').box(n + 1.22, 2.02, s * (B + 0.012), 0.52, 1.0, 0.014, GLAS).mit('stahl').rohr(n + 1.72, 1.85, s * (B + 0.06), 0.018, 1.2, BLANK, 'y', 0.018, 6); puffer(f, n); return f.geometrie();
+}
+
+/** Doppelstockwagen, rot, mit tiefem Unterdeck zwischen den Drehgestellen. */
+function dosto(kopf) {
+  const f = new Form(), L = kopf ? 26.9 : 26.5, h = L / 2, B = 1.39, R = '#c01a22', D = '#7d8184', H = '#d9dad6'; const SEITE = [[-B, 1.15], [B, 1.15], [B, 3.0], [B - 0.12, 3.75], [-B + 0.12, 3.75], [-B, 3.0]];
+  const x0 = kopf ? -h + 2.0 : -h; f.mit('lack'); laengs(f, SEITE, x0, h, R); f.box(0, 0.42, 0, 15.2, 0.76, B * 2, R).box(0, 0.36, 0, 15.2, 0.1, B * 2 + 0.02, H); f.mit('stahl'); laengs(f, kreisbogen(B - 0.12, 3.72, 0.88), x0, h, D); f.mit('guss').box(9.9, 0.62, 0, 5.4, 0.54, 2.2, '#303437').box(-9.9, 0.62, 0, 5.2, 0.54, 2.2, '#303437');
+  f.mit('lack'); for (const s of [-1, 1]) f.box((x0 + h) / 2, 2.52, s * (B + 0.004), h - x0 - 0.3, 0.07, 0.012, H);
+  const OBEN = Array.from({ length: kopf ? 12 : 13 }, (_, i) => -9.5 + i * 1.68 + (kopf ? 1.2 : 0)), UNTEN = Array.from({ length: 6 }, (_, i) => -4.2 + i * 1.68);
+  for (const s of [-1, 1]) { for (const x of OBEN) f.mit('fenster').viereck(...(q => s > 0 ? q : [q[1], q[0], q[3], q[2]])([[x - 0.62, 2.96, s * (B + 0.008)], [x + 0.62, 2.96, s * (B + 0.008)], [x + 0.62, 3.62, s * (B - 0.09)], [x - 0.62, 3.62, s * (B - 0.09)]]), ZUGLICHT); }
+  fenster(f, B, UNTEN, 1.02, 1.26, 0.86, null); fenster(f, B, [10.4, 11.9, ...(kopf ? [] : [-10.4, -11.9])], 1.72, 1.1, 0.8, null); for (const x of [-6.6, 6.6]) tuer(f, B, x, 0.52, 1.7, 2.05, '#dfe0dc', 0.95);
+  for (const s of [-1, 1]) { if (kopf && s < 0) continue; f.mit('guss').box(s * (h + 0.1), 1.2, 0, 0.24, 2.4, 1.5, SCHWARZ); puffer(f, s * h); }
+  if (kopf) {
+    const n = -h, br = y => y < 3 ? B : y < 3.75 ? B - 0.12 * (y - 3) / 0.75 : bogenBreite(B - 0.12, 3.72, 0.88, y), xb = x0 + 0.02, Q = [[n + 0.04, 1.1, 1.08, B, 0.36], [n - 0.05, 1.6, 1.1, B, 0.36], [n - 0.04, 2.0, 1.12, B, 0.36], [n + 0.36, 3.0, 1.12, B, 0.38], [n + 0.55, 3.42, 1.08, br(3.42), 0.42], [n + 0.72, 3.74, 1.0, br(3.74), 0.46], [n + 0.98, 4.05, 0.82, br(4.05), 0.5], [n + 1.32, 4.32, 0.55, br(4.32), 0.45], [xb - 0.05, 4.52, 0.2, br(4.52), 0.03]];
+    const p = stirn(f, Q, xb, i => i < 5 ? ['lack', R] : ['stahl', D]);
+    // Dunkle Maske mit großer Frontscheibe und Zugzielanzeige darüber
+    p('guss', 2.0, 3.0, -1.0, 1.0, -1.13, 1.13, '#4b5157', 0.012); p('guss', 3.0, 3.42, -1.13, 1.13, -1.1, 1.1, '#4b5157', 0.012); p('fenster', 2.14, 2.99, -0.98, 0.98, -1.06, 1.06, GLAS, 0.024); p('guss', 3.05, 3.37, -1.04, 1.04, -1.0, 1.0, '#101315', 0.024); anzeige(p, 3.1, 3.32, '#e9ecdf');
+    f.mit('guss').leitung([[n - 0.02, 2.12, 0.1], [n + 0.05, 2.24, 0.45], [n + 0.13, 2.42, 0.82]], 0.018, SCHWARZ, 5, 6); f.leitung([[n - 0.02, 2.12, -0.75], [n + 0.05, 2.24, -0.4], [n + 0.13, 2.42, -0.05]], 0.018, SCHWARZ, 5, 6);
+    p('lack', 1.1, 1.26, -1.06, 1.06, -1.07, 1.07, H); for (const s of [-1, 1]) f.mit('guss').rund(n - 0.04, 1.36, s * 0.92, 0.08, 0.24, 0.46, '#22272a', 0.03).mit('licht').rohr(n - 0.09, 1.48, s * 0.82, 0.085, 0.02, '#ffe9b8', 'x', 0.085, 14).mit('guss').rohr(n - 0.09, 1.48, s * 1.04, 0.075, 0.02, '#7a1712', 'x', 0.075, 14); f.rohr(n - 0.05, 1.86, 0, 0.11, 0.05, '#22272a', 'x', 0.11, 14).mit('licht').rohr(n - 0.085, 1.86, 0, 0.08, 0.02, '#ffe9b8', 'x', 0.08, 14);
+    f.mit('guss').box(n + 0.1, 0.42, 0, 0.24, 0.7, 2.62, '#2b3034').box(n + 0.02, 0.88, 0, 0.28, 0.14, 2.3, '#33383c'); puffer(f, n - 0.02);
+    for (const s of [-1, 1]) f.mit('guss').box(n + 1.3, 1.92, s * (B + 0.004), 0.72, 1.0, 0.014, '#3c4247').mit('fenster').box(n + 1.3, 1.98, s * (B + 0.012), 0.62, 0.88, 0.014, GLAS);
+  }
+  return f.geometrie();
+}
+
+/** Tenderlok für 750 mm in der Art der Baureihe 99.77: fünf Kuppelachsen, große Wasserkästen. */
+function dampf() {
+  const f = new Form('lack'), K = 2.2; for (const s of [-1, 1]) { f.mit('lack').box(0.1, 0.48, s * 0.3, 9.4, 0.62, 0.08, ROT); f.mit('guss').nieten([-4.4, 0.95, s * 0.345], [4.6, 0.95, s * 0.345], 34, '#8c1d16', 0.02); }
+  f.mit('lack').box(0.1, 1.08, 0, 9.9, 0.1, 2.36, SCHWARZ); for (const s of [-1, 1]) f.mit('lack').box(s * 5.1 + 0.05, 0.62, 0, 0.12, 0.56, 2.2, ROT).mit('guss').box(s * 5.42 + 0.05, 0.62, 0, 0.55, 0.22, 0.24, SCHWARZ).rohr(s * 5.62 + 0.05, 0.73, 0, 0.2, 0.1, EISEN, 'x', 0.2, 14);
+  // Kessel, Rauchkammer
+  f.mit('lack').rohr(1.55, K, 0, 0.72, 4.5, SCHWARZ, 'x', 0.72, 32).rohr(4.15, K, 0, 0.76, 0.95, '#1f2225', 'x', 0.76, 32).mit('guss').dreh(4.62, K, 0, [[0.76, 0], [0.72, 0.04], [0.62, 0.06], [0.56, 0.1], [0.3, 0.17], [0, 0.19]], '#24272a', 32, 0, -Math.PI / 2).mit('stahl').koerper(new THREE.TorusGeometry(0.14, 0.018, 6, 18), 4.86, K, 0, BLANK, 0, Math.PI / 2).mit('messing'); for (const x of [0.2, 1.7, 3.3]) f.rohr(x, K, 0, 0.732, 0.05, '#4d5154', 'x', 0.732, 32);
+  f.mit('guss').dreh(4.15, K + 0.68, 0, [[0.36, 0], [0.25, 0.08], [0.21, 0.2], [0.2, 0.55], [0.23, 0.72], [0.26, 0.76], [0.2, 0.77], [0.17, 0.6]], '#212427', 22).dreh(2.65, K + 0.62, 0, [[0.42, 0], [0.33, 0.1], [0.3, 0.42], [0.2, 0.56], [0, 0.6]], SCHWARZ, 22).rund(1.5, K + 0.58, 0, 0.9, 0.5, 0.66, SCHWARZ, 0.12).dreh(0.5, K + 0.62, 0, [[0.38, 0], [0.3, 0.1], [0.28, 0.36], [0.16, 0.5], [0, 0.53]], SCHWARZ, 22).mit('messing').dreh(3.45, K + 0.68, 0.18, [[0.05, 0], [0.05, 0.16], [0.09, 0.2], [0, 0.36]], MESSING, 12).rohr(0, K + 0.95, 0.2, 0.03, 0.3, MESSING, 'y', 0.03, 8);
+  for (const s of [-1, 1]) {
+    f.mit('lack').rund(1.35, 1.18, s * 0.93, 4.3, 1.12, 0.5, SCHWARZ, 0.03); f.mit('guss').nieten([-0.7, 1.26, s * 1.185], [3.4, 1.26, s * 1.185], 36, '#2f3336', 0.016).nieten([-0.7, 2.22, s * 1.185], [3.4, 2.22, s * 1.185], 36, '#2f3336', 0.016).rohr(2.9, 2.32, s * 0.93, 0.13, 0.07, EISEN, 'y', 0.13, 12);
+    f.mit('stahl').leitung([[-0.9, 2.62, s * 0.7], [4.6, 2.62, s * 0.78]], 0.022, BLANK, 6, 3); f.mit('lack').rohr(3.55, 0.62, s * 0.98, 0.31, 0.75, SCHWARZ, 'x', 0.31, 22).rund(3.55, 0.88, s * 0.96, 0.7, 0.3, 0.42, SCHWARZ, 0.05).mit('stahl').rohr(3.95, 0.62, s * 0.98, 0.32, 0.04, BLANK, 'x', 0.32, 22).box(2.75, 0.74, s * 0.98, 0.95, 0.05, 0.08, BLANK).box(2.75, 0.44, s * 0.98, 0.95, 0.05, 0.08, BLANK);
+    f.mit('guss').box(4.75, 0.25, s * 0.95, 0.4, 0.04, 0.22, EISEN).box(-4.6, 0.25, s * 0.95, 0.4, 0.04, 0.22, EISEN); for (const x of [4.55, 4.95, -4.4, -4.8]) f.box(x, 0.25, s * 0.95, 0.03, 0.85, 0.04, EISEN); lampen(f, 5.18, 1.42, 0.72, 1); lampen(f, -5.08, 1.42, 0.72, -1);
+    // Führerhaus
+    f.mit('lack').box(-2.05, 1.18, s * 1.13, 2.5, 0.85, 0.06, SCHWARZ).box(-2.05, 2.72, s * 1.13, 2.5, 0.42, 0.06, SCHWARZ); for (const x of [-3.22, -2.05, -0.88]) f.box(x, 1.95, s * 1.13, 0.2, 0.85, 0.06, SCHWARZ); f.mit('fenster').box(-1.46, 2.02, s * 1.12, 0.95, 0.72, 0.02, GLAS);
+  }
+  f.mit('licht').rohr(4.72, K + 0.98, 0, 0.12, 0.05, '#ffe9b8', 'x', 0.12, 14).mit('lack').box(-0.82, 2.72, 0, 0.06, 0.55, 2.2, SCHWARZ).box(-3.3, 1.18, 0, 0.06, 0.95, 2.2, SCHWARZ).box(-3.3, 2.7, 0, 0.06, 0.45, 2.2, SCHWARZ); f.mit('stahl'); laengs(f, [...kreisbogen(1.28, 3.08, 0.42), [-1.2, 3.02], [1.2, 3.02]], -3.55, -0.6, '#2b2e31');
+  f.mit('lack').rund(-4.1, 1.18, 0, 1.5, 1.35, 2.2, SCHWARZ, 0.03).mit('kohle').rund(-4.1, 2.46, 0, 1.36, 0.26, 2.0, '#33353a', 0.08).mit('holz').box(-2.05, 1.14, 0, 2.3, 0.06, 2.1, '#6b4d33').mit('guss').rohr(-0.95, K, 0, 0.68, 0.3, '#24272a', 'x', 0.68, 24);
+  if (Form.fein) for (let i = 0; i < 60; i++) f.mit('kohle').koerper(new THREE.IcosahedronGeometry(0.07 + (i % 5) * 0.014, 0), -4.1 + ((i * 0.618) % 1 - 0.5) * 1.2, 2.74, ((i * 0.414) % 1 - 0.5) * 1.8, ['#3a3c42', '#2c2e33', '#474a51'][i % 3], i, i * 2);
+  return f.geometrie();
+}
+/** Personenwagen der Schmalspurbahn mit offenen Bühnen; die untere Hälfte trägt die Zugfarbe. */
+function schmalwagen(gepaeck) {
+  const f = new Form(), L = gepaeck ? 9.2 : 13, h = L / 2, i = h - 0.85, B = 1.04; f.mit('stahl').box(0, 0.62, 0, L, 0.2, 1.5, EISEN).mit('holz').box(0, 0.82, 0, L, 0.08, 2.05, '#6b5138');
+  f.mit('holz', true).box(0, 0.88, 0, i * 2, 0.85, B * 2, W).mit('holz').box(0, 1.73, 0, i * 2, 0.95, B * 2 - 0.01, '#e9dfc4').mit('lack').box(0, 1.7, 0, i * 2 + 0.02, 0.05, B * 2 + 0.03, '#d9c98f'); f.mit('stahl'); laengs(f, [...kreisbogen(1.16, 2.68, 0.42), [-1.1, 2.62], [1.1, 2.62]], -h, h, '#7f8486');
+  if (gepaeck) { fenster(f, B, [-i + 0.7, i - 0.7], 1.85, 0.6, 0.62, '#5a4632'); for (const s of [-1, 1]) f.mit('holz', true).box(0, 0.92, s * (B + 0.02), 1.7, 1.72, 0.03, W).mit('stahl').box(0, 2.62, s * (B + 0.05), 3.4, 0.06, 0.04, EISEN); } else fenster(f, B, Array.from({ length: 9 }, (_, q) => -4.8 + q * 1.2), 1.82, 0.82, 0.76, '#5a4632');
+  for (const s of [-1, 1]) { f.mit('stahl'); for (const z of [-0.95, -0.4, 0.4, 0.95]) f.rohr(s * (h - 0.06), 1.4, z, 0.022, 1.05, SCHWARZ, 'y', 0.022, 6); for (const z of [-0.95, 0.95]) f.rohr(s * (h - 0.06), 1.8, z, 0.03, 1.75, SCHWARZ, 'y', 0.03, 6); f.box(s * (h - 0.06), 1.88, 0.68, 0.04, 0.05, 0.56, SCHWARZ).box(s * (h - 0.06), 1.88, -0.68, 0.04, 0.05, 0.56, SCHWARZ).mit('holz').box(s * (i + 0.01), 0.9, 0, 0.04, 1.75, 0.66, '#5b4028').mit('guss').box(s * (h + 0.12), 0.62, 0, 0.3, 0.18, 0.2, SCHWARZ).rohr(s * (h + 0.22), 0.72, 0, 0.17, 0.08, EISEN, 'x', 0.17, 12); for (const z of [-0.95, 0.95]) f.box(s * (h - 0.42), 0.3, z, 0.6, 0.04, 0.24, '#5d6062').box(s * (h - 0.42), 0.55, z, 0.6, 0.04, 0.24, '#5d6062'); }
+  f.mit('stahl'); for (const s of [-1, 1]) f.leitung([[-2.4, 0.62, s * 0.7], [-1.2, 0.34, s * 0.7], [1.2, 0.34, s * 0.7], [2.4, 0.62, s * 0.7]], 0.024, EISEN, 5, 10); f.mit('guss'); for (const x of gepaeck ? [0] : [-3.4, 0, 3.4]) f.dreh(x, 3.06, 0, [[0.11, 0], [0.1, 0.1], [0.17, 0.14], [0.14, 0.2], [0, 0.24]], '#4d5153', 10); return f.geometrie();
+}
+/** Drehgestell: Achsstand a, Spur z, Raddurchmesser steckt in den Achsen. */
+function gestell(a, z, y, c = '#2f3336') { const f = new Form('stahl'); for (const s of [-1, 1]) { f.box(0, y, s * z, a + 1.1, 0.2, 0.12, c).mit('guss'); for (const x of [-a / 2, a / 2]) f.rund(x, y - 0.18, s * (z + 0.03), 0.34, 0.36, 0.2, '#24282a', 0.05); f.rund(0, y - 0.12, s * (z + 0.05), 0.6, 0.26, 0.16, '#3c4144', 0.05).mit('stahl'); } f.box(0, y + 0.02, 0, 0.5, 0.2, z * 2, c); return f.geometrie(); }
+function achse(r, z, c = '#6f7274') { const f = new Form('stahl'); for (const s of [-1, 1]) f.rohr(0, 0, s * z, r, 0.13, '#83878a', 'z', r, 24).rohr(0, 0, s * (z - 0.055), r + 0.028, 0.03, '#83878a', 'z', r + 0.028, 24).mit('guss').rohr(0, 0, s * (z + 0.07), r * 0.82, 0.02, c, 'z', r * 0.82, 20).rohr(0, 0, s * (z + 0.09), r * 0.3, 0.04, '#4b4f52', 'z', r * 0.3, 10).mit('stahl'); f.rohr(0, 0, 0, 0.08, z * 2, EISEN, 'z', 0.08, 8); return f.geometrie(); }
+function speichenrad(r, z, n, g) {
+  const f = new Form(); if (!Form.fein) { for (const s of [-1, 1]) f.mit('lack').rohr(0, 0, s * z, r, 0.1, ROT, 'z', r, 20); return f.geometrie(); }
+  for (const s of [-1, 1]) { f.mit('stahl').koerper(new THREE.TorusGeometry(r - 0.035, 0.04, 6, 26), 0, 0, s * z, '#8b8d8e').koerper(new THREE.TorusGeometry(r + 0.005, 0.022, 5, 26), 0, 0, s * (z - 0.05), '#8b8d8e').mit('lack').koerper(new THREE.TorusGeometry(r - 0.085, 0.03, 5, 22), 0, 0, s * z, ROT); for (let i = 0; i < n; i++) { const w = i / n * 6.2832; f.koerper(new THREE.BoxGeometry(r - 0.12, 0.05, 0.045), Math.cos(w) * (r - 0.05) / 2, Math.sin(w) * (r - 0.05) / 2, s * z, ROT, 0, 0, w); } f.rohr(0, 0, s * z, 0.09, 0.13, ROT, 'z', 0.09, 12); if (g) { const w = s > 0 ? 0 : Math.PI / 2; f.koerper(new THREE.CylinderGeometry(r - 0.09, r - 0.09, 0.055, 14, 1, false, 0, 1.4), 0, 0, s * z, ROT, Math.PI / 2, 0, w + Math.PI / 2 + 0.87 + Math.PI).mit('stahl').rohr(Math.cos(w) * 0.2, Math.sin(w) * 0.2, s * (z + 0.12), 0.05, 0.2, BLANK, 'z', 0.05, 10); } }
+  f.mit('stahl').rohr(0, 0, 0, 0.07, z * 2, EISEN, 'z', 0.07, 8); return f.geometrie();
+}
+const stange = (l, X) => { const f = new Form('stahl'); f.rund(0, -0.05, 0, l, 0.1, 0.05, BLANK, 0.015); for (const x of X) f.rohr(x, 0, 0, 0.1, 0.075, '#a8acae', 'z', 0.1, 14); return f.geometrie(); };
+const treib = () => { const f = new Form('stahl'); f.koerper(new THREE.BoxGeometry(2.2, 0.11, 0.05), 1.1, 0, 0, BLANK).rohr(0, 0, 0, 0.12, 0.08, '#a8acae', 'z', 0.12, 14).rund(2.2, -0.13, 0, 0.24, 0.26, 0.14, '#a8acae', 0.02); return f.geometrie(); };
+
+// ---------- Flotte ----------
+const BAU = {
+  er20: () => er20(1), er20b: () => er20(2), abteil, steuer, dosto: () => dosto(false), dostoS: () => dosto(true), dampf, schmalwagen: () => schmalwagen(false), schmalgepaeck: () => schmalwagen(true),
+  g_lok: () => gestell(2.7, 1.02, 0.5), g_wagen: () => gestell(2.5, 1.0, 0.46), g_schmal: () => gestell(1.3, 0.62, 0.36), a_lok: () => achse(0.55, 0.75), a_wagen: () => achse(0.46, 0.75), a_schmal: () => achse(0.375, 0.4), rad: () => speichenrad(0.4, 0.4, 9, true), lauf: () => speichenrad(0.275, 0.4, 8, false), kuppel: () => stange(4.15, [-2, -1, 0, 1, 2]), treib,
+};
+const PLATZ = { er20: 24, er20b: 24, abteil: 96, steuer: 24, dosto: 48, dostoS: 24, dampf: 20, schmalwagen: 80, schmalgepaeck: 20, g_lok: 96, g_wagen: 320, g_schmal: 200, a_lok: 192, a_wagen: 640, a_schmal: 400, rad: 100, lauf: 40, kuppel: 40, treib: 40 };
+/** Achsen je Drehgestell: [Drehgestell, Achse, Radius, halber Achsstand] */
+const UNTEN = { er20: ['g_lok', 'a_lok', 0.55, 1.35], er20b: ['g_lok', 'a_lok', 0.55, 1.35], abteil: ['g_wagen', 'a_wagen', 0.46, 1.25], steuer: ['g_wagen', 'a_wagen', 0.46, 1.25], dosto: ['g_wagen', 'a_wagen', 0.46, 1.25], dostoS: ['g_wagen', 'a_wagen', 0.46, 1.25], schmalwagen: ['g_schmal', 'a_schmal', 0.375, 0.65], schmalgepaeck: ['g_schmal', 'a_schmal', 0.375, 0.65] };
+const lack = new THREE.Color(), M = new THREE.Matrix4(), T = new THREE.Matrix4(), K = new THREE.Matrix4(), A = [], B = [];
+export const WAGENFARBEN = ['#7c1f1a', '#1c5a38', '#5a2a1c', '#264a2c'];
+export class Flotte {
+  constructor(szene) {
+    this.szene = szene; this.netze = {}; this.nahweite = 220;
+  }
+  /** Baut eine Bauart erst, wenn sie gebraucht wird. */
+  netz(n, fein) {
+    const name = fein ? n : n + '_f'; if (this.netze[name]) return this.netze[name];
+    for (const q of [false, true]) { Form.fein = q; const g = BAU[n](), z = PLATZ[n], m = new THREE.InstancedMesh(g, stoffFlotte, z); m.livree = new THREE.InstancedBufferAttribute(new Float32Array(z * 3).fill(1), 3); g.setAttribute('livree', m.livree); m.castShadow = m.receiveShadow = true; m.frustumCulled = false; m.count = 0; this.szene.add(m); this.netze[q ? n : n + '_f'] = m; }
+    const nah = this.netze[n], g = new THREE.BufferGeometry(); for (const [k, a] of Object.entries(this.netze[n + '_f'].geometry.attributes)) g.setAttribute(k, k === 'livree' ? nah.livree : a); g.setIndex(this.netze[n + '_f'].geometry.index); this.szene.add(vertreten(nah, g)); return this.netze[name];
+  }
+  dazu(n, matrix, farbe) { const m = this.netz(n, this.fein); if (m.count >= m.instanceMatrix.count) return; if (farbe) { lack.set(farbe); m.livree.setXYZ(m.count, lack.r, lack.g, lack.b); } m.setMatrixAt(m.count++, matrix); }
+  /** Lage eines Körpers auf zwei Punkten der Schiene. */
+  lage(a, b, aus) { const dx = a[0] - b[0], dy = a[1] - b[1], dz = a[2] - b[2], l = Math.hypot(dx, dy, dz) || 1, x = dx / l, y = dy / l, z = dz / l, h = Math.hypot(x, z) || 1; return aus.set(x, -x * y / h, -z / h, (a[0] + b[0]) / 2 - U.x, y, h, 0, (a[1] + b[1]) / 2, z, -z * y / h, x / h, (a[2] + b[2]) / 2 - U.z, 0, 0, 0, 1); }
+  zeichnen(zuege, blick) {
+    for (const m of Object.values(this.netze)) m.count = 0; const p = blick.p;
+    for (const z of zuege) {
+      z.mitte(A); const d = Math.hypot(A[0] - p.x, A[2] - p.z); z.weit = d; if (d > 3200) continue; const farbe = WAGENFARBEN[z.id % 4], um = z.um ? -1 : 1;
+      z.T.wagen.forEach((w, i) => {
+        z.fahrzeug(i, A, B); const mx = (A[0] + B[0]) / 2, my = (A[1] + B[1]) / 2, mz = (A[2] + B[2]) / 2; if (!blick.sieht(mx, my + 2, mz, 18)) return; const e = Math.hypot(mx - p.x, my - p.y, mz - p.z); this.fein = e < this.nahweite; this.lage(A, B, M); this.dazu(w[0], M, farbe); if (e > 900) return;
+        if (w[0] === 'dampf') return this.raeder(z, um);
+        const [g, a, r, h] = UNTEN[w[0]], win = -z.winkel / r * um; for (const q of [A, B]) { const s = Math.sign((A[0] - B[0]) * q[3] + (A[2] - B[2]) * q[4]) || 1; K.set(q[3] * s, 0, -q[4] * s, q[0] - U.x, 0, 1, 0, q[1], q[4] * s, 0, q[3] * s, q[2] - U.z, 0, 0, 0, 1); this.dazu(g, K); if (e < 400) for (const x of [-h, h]) { T.makeRotationZ(win).setPosition(x, r, 0); T.premultiply(K); this.dazu(a, T); } }
+      });
+    }
+    for (const m of Object.values(this.netze)) { m.visible = m.count > 0; if (m.count) for (const a of [m.instanceMatrix, m.livree]) { a.clearUpdateRanges(); a.addUpdateRange(0, m.count * a.itemSize); a.needsUpdate = true; } }
+  }
+  raeder(z, um) {
+    if (z.lokRueck) um = -um; const w = -z.winkel / 0.4 * um, an = (n, x, y, q, dreh = 0) => { T.makeRotationZ(dreh).setPosition(x, y, q); T.premultiply(M); this.dazu(n, T); }; for (const x of [-2, -1, 0, 1, 2]) an('rad', x, 0.4, 0, w); for (const x of [-3.7, 3.35]) an('lauf', x, 0.275, 0, -z.winkel / 0.275 * um);
+    for (const s of [-1, 1]) { const p = w + (s > 0 ? 0 : Math.PI / 2), cx = Math.cos(p) * 0.2, cy = Math.sin(p) * 0.2; an('kuppel', cx, 0.4 + cy, s * 0.56); const kx = cx + Math.sqrt(2.2 * 2.2 - (0.22 - cy) ** 2); an('treib', cx, 0.4 + cy, s * 0.64, Math.atan2(0.22 - cy, kx - cx)); }
+  }
+}

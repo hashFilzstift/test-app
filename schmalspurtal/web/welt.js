@@ -168,6 +168,10 @@ export class Welt {
   }
   /** Lädt alles, was gerade zu sehen wäre, in einem Rutsch (Start und Sprünge auf der Karte). */
   vollLaden(kamera, sicht) { for (let i = 0; i < 12; i++) { this.aktuell(kamera, sicht, 1e6); if (!this.offen && i > 5) break; } }
+  /** Gelände, Pflanzen und Häuser an neuen Gleisen neu aufbauen. */
+  neuAn(kanten) { const G = this.gleise, F = new Set(), H = this.haeuser; for (const id of kanten) { const e = G.kanten[id]; for (let i = e.von; i <= e.bis; i++) for (const dx of [-30, 0, 30]) for (const dz of [-30, 0, 30]) F.add(Math.floor((G.X[i] + dx) / FELD) + '/' + Math.floor((G.Z[i] + dz) / FELD)); }
+    for (const q of F) { const [i, j] = q.split('/').map(Number), k = schluessel(0, i, j), f = this.felder.get(k); if (f) { this.natur.weg(f); H.weg(f); this.felder.delete(k); } const S = (i + 5000) * 16384 + j + 5000, g = H.fern?.get(S); if (g) { H.weg(g); H.fern.delete(S); } for (const t of this.kacheln.values()) if (t.x0 <= (i + 1) * FELD && t.x1 >= i * FELD && t.z0 <= (j + 1) * FELD && t.z1 >= j * FELD) t.alt = true; }
+    this.natur.ort.x = this.natur.grasOrt.x = 1e9; H.nr = -1; if (H.fernOrt) H.fernOrt.x = 1e9; }
   aufraeumen(nr, p) {
     for (const [k, t] of this.kacheln) if (nr - t.zuletzt > 240 && this.kacheln.size > 120) { this.kacheln.delete(k); this.gruppe.remove(t.netz); if (this.vorrat.length < 40) this.vorrat.push(t); else t.netz.geometry.dispose(); }
     for (const [k, f] of this.felder) if (nr - f.alt > 300 && Math.hypot((f.i + 0.5) * FELD - p.x, (f.j + 0.5) * FELD - p.z) > this.natur.weite + 260) { this.natur.weg(f); this.haeuser.weg(f); this.felder.delete(k); }

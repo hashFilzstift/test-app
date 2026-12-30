@@ -33,9 +33,14 @@ h2,h3,p,ul,ol{margin:0;padding:0}
 #kopf button{width:46px;height:46px;border-radius:8px;background:var(--weiss);color:var(--blau);display:grid;place-items:center;font-weight:700;font-size:18px;box-shadow:0 2px 8px #0a2a5733}
 /* Fußleiste */
 #modi{position:absolute;bottom:0;left:0;right:0;justify-content:center;gap:6px;opacity:.999;background:var(--blau);padding:7px calc(var(--r) + 10px) calc(var(--u) + 7px) calc(var(--l) + 10px)}
-#modi button{flex:1;max-width:150px;min-height:54px;border-radius:7px;color:#cbd9ee;display:grid;justify-items:center;align-content:center;gap:2px;font-size:14px}
+#modi button{flex:1;max-width:140px;min-height:54px;border-radius:7px;color:#cbd9ee;display:grid;justify-items:center;align-content:center;gap:2px;font-size:14px}
 #modi button[aria-pressed=true]{background:var(--weiss);color:var(--blau);font-weight:700}
 #uhr{margin-right:auto;background:var(--weiss);color:var(--tinte);border-radius:6px;height:46px;line-height:1;display:grid;place-items:center;padding:0 13px;font-size:20px;font-weight:700;font-variant-numeric:tabular-nums;box-shadow:0 2px 8px #0a2a5733}
+#geld{background:var(--weiss);border-radius:6px;height:46px;display:grid;place-items:center;padding:0 12px;font-size:17px;font-weight:700;font-variant-numeric:tabular-nums;box-shadow:0 2px 8px #0a2a5733;white-space:nowrap}#geld.minus{color:var(--rot)}
+.schild.zug{background:var(--rot);box-shadow:inset 0 0 0 1.5px var(--rot),inset 0 0 0 2.8px var(--weiss)}
+.zugliste{display:grid;gap:7px}.zugliste button{display:flex;gap:11px;align-items:center;text-align:left;min-height:54px;border-radius:8px;background:var(--zart);color:var(--blau);padding:7px 12px;line-height:1.2}.zugliste i{width:9px;align-self:stretch;border-radius:3px;flex:none}.zugliste b,.zugliste small{display:block}.zugliste small{font-size:13.500px;opacity:.85;margin-top:2px}.zugliste button:disabled,.gross:disabled{opacity:.5}
+.chips{display:flex;flex-wrap:wrap;gap:7px}.chips button{min-height:44px;border-radius:22px;background:var(--zart);color:var(--blau);padding:4px 15px;font-size:15px}
+.plan div{display:flex;justify-content:space-between;padding:6px 10px;border-left:4px solid #b9c7dc;font-variant-numeric:tabular-nums}.plan .jetzt{border-color:var(--rot);font-weight:700;background:var(--zart)}.stand{font-weight:700;margin:2px 0 4px}
 #karte{position:absolute;inset:0;z-index:4}#k-bild{width:100%;height:100%;display:block;touch-action:none}
 #k-kopf{position:absolute;top:calc(var(--o) + 10px);left:calc(var(--l) + 12px);right:calc(var(--r) + 12px);display:flex;gap:8px;align-items:center;pointer-events:none}#k-kopf>*{pointer-events:auto}
 #k-kopf p{display:none;flex:1;background:var(--blau);color:#fff;border-radius:6px;box-shadow:inset 0 0 0 2px var(--blau),inset 0 0 0 3.5px var(--weiss);min-height:46px;padding:11px 14px;font-weight:700;line-height:1.25}.waehlt #k-kopf p{display:block}
@@ -75,7 +80,7 @@ h2,h3,p,ul,ol{margin:0;padding:0}
 .halte{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}.halte button{min-height:48px;border-radius:7px;background:var(--zart);color:var(--blau);display:flex;align-items:center;gap:9px;padding:6px 10px;text-align:left;font-size:15px;line-height:1.15}.halte b{min-width:22px;text-align:center;font-size:17px}.halte small{display:block;font-size:13px;opacity:.8}
 .messwerte div{display:flex;justify-content:space-between;gap:12px;padding:9px 2px;border-bottom:1px solid #d6deea}.messwerte b{font-variant-numeric:tabular-nums;white-space:nowrap}
 .hilfe{padding-left:20px;display:grid;gap:7px;font-size:15px}
-@media(min-aspect-ratio:1/1){#blatt{left:calc(var(--l) + 12px);right:auto;margin:0;width:380px;bottom:calc(var(--u) + 74px);border-radius:12px;max-height:calc(100% - var(--u) - var(--o) - 140px)}#modi button{min-height:46px;grid-auto-flow:column;justify-content:center;align-items:center;gap:8px}#titel{padding-top:calc(var(--o) + 6vh)}#titel nav{grid-template-columns:1fr 1fr;width:min(560px,100%)}#titel h1{font-size:clamp(30px,8vh,60px)}#meldungen{top:calc(var(--o) + 70px)}}
+@media(min-aspect-ratio:1/1){#meldungen{left:calc(var(--l) + 404px);top:calc(var(--o) + 74px)}#blatt{left:calc(var(--l) + 12px);right:auto;margin:0;width:380px;bottom:calc(var(--u) + 74px);border-radius:12px;max-height:calc(100% - var(--u) - var(--o) - 140px)}#modi button{min-height:46px;grid-auto-flow:column;justify-content:center;align-items:center;gap:8px}#titel{padding-top:calc(var(--o) + 6vh)}#titel nav{grid-template-columns:1fr 1fr;width:min(560px,100%)}#titel h1{font-size:clamp(30px,8vh,60px)}#meldungen{top:calc(var(--o) + 70px)}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 input[type=search]{-webkit-appearance:none;appearance:none}#s-liste{margin-top:10px}#s-liste button{font-weight:700}.halte svg{width:19px;height:19px}.reihe .gross{background:var(--rot);color:#fff;font-size:18px;min-height:52px}
 </style>
@@ -84,6 +89,9 @@ input[type=search]{-webkit-appearance:none;appearance:none}#s-liste{margin-top:1
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
 <symbol id="i-karte" viewBox="0 0 24 24"><path d="m3 6 6-2 6 2 6-2v14l-6 2-6-2-6 2ZM9 4v14M15 6v14"/></symbol>
+<symbol id="i-zug" viewBox="0 0 24 24"><rect x="5" y="3" width="14" height="14" rx="3"/><path d="M5 11h14M8.500 14.200h.01M15.500 14.200h.01M8 17l-3 4M16 17l3 4"/></symbol>
+<symbol id="i-euro" viewBox="0 0 24 24"><path d="M18 6.500A7 7 0 1 0 18 17.500M3.500 10.500h10M3.500 14h9"/></symbol>
+<symbol id="i-bau" viewBox="0 0 24 24"><path d="m4 20 9-9M10 5l9 9M8 7l4-4 9 9-4 4Z"/></symbol>
 <symbol id="i-pfeil" viewBox="0 0 24 24"><path d="M4 12h15M12 5l7 7-7 7"/></symbol>
 <symbol id="i-zu" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
 <symbol id="i-menue" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></symbol>
@@ -94,12 +102,12 @@ input[type=search]{-webkit-appearance:none;appearance:none}#s-liste{margin-top:1
 </defs></svg>
 <canvas id="bild"></canvas>
 <div id="schilder"></div>
-<div id="kopf"><div id="uhr" role="timer" aria-label="Spieluhr"></div><button id="tempo" aria-label="Spieltempo">1×</button><button id="laut" aria-label="Ton aus"><svg><use href="#i-laut"/></svg></button></div>
+<div id="kopf"><div id="uhr" role="timer" aria-label="Spieluhr"></div><div id="geld" aria-label="Geld"></div><button id="tempo" aria-label="Spieltempo">1×</button><button id="laut" aria-label="Ton aus"><svg><use href="#i-laut"/></svg></button></div>
 <div id="flug" hidden><div><b id="f-ziel"></b><span id="f-text"></span></div><button id="f-ende">Beenden</button></div>
 <div id="fps" hidden></div>
 <div id="karte" hidden><canvas id="k-bild"></canvas><div id="k-kopf"><p>Wähle deinen Startort</p><i></i><button id="k-suche" aria-label="Bahnhof suchen"><svg><use href="#i-suche"/></svg></button><button id="k-ganz" aria-label="Ganz Sachsen zeigen"><svg><use href="#i-ganz"/></svg></button><button id="k-zu" aria-label="Karte schließen"><svg><use href="#i-zu"/></svg></button></div><div id="k-fuss"><div id="k-legende"><span><i style="background:#c8231b"></i>Oberleitung</span><span><i style="background:#27313f"></i>ohne</span><span><i style="background:#d97a00"></i>Schmalspur</span></div><div id="k-mass"></div><div id="k-quelle">© OpenStreetMap-Mitwirkende</div></div></div>
 <div id="blatt" hidden></div>
-<div id="modi"><button data-m="karte"><svg><use href="#i-karte"/></svg>Karte</button><button data-m="suche"><svg><use href="#i-suche"/></svg>Suchen</button><button data-m="menue"><svg><use href="#i-menue"/></svg>Menü</button></div>
+<div id="modi"><button data-m="karte"><svg><use href="#i-karte"/></svg>Karte</button><button data-m="zuege"><svg><use href="#i-zug"/></svg>Züge</button><button data-m="suche"><svg><use href="#i-suche"/></svg>Suchen</button><button data-m="menue"><svg><use href="#i-menue"/></svg>Menü</button></div>
 <div id="titel"><h1>Schmalspurtal<small>Sachsen</small></h1><p role="status">Sachsen wird aufgebaut …</p><nav><button id="weiter" hidden>Weiterspielen</button><button id="neu">Neues Spiel</button><div id="altstand" hidden>Dein Spielstand vom alten Modus bleibt gespeichert, passt aber nicht zur neuen Karte.</div></nav></div>
 <div id="quelle">© OpenStreetMap-Mitwirkende</div>
 <div id="meldungen" role="status"></div>

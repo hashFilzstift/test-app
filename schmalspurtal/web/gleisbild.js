@@ -3,13 +3,12 @@ import * as THREE from 'three';
 import { Form, klemme } from './form.js';
 import { ART, stoff, gemeinsam } from './stoffe.js';
 import { scheibe } from './bauten.js';
-import { prellbock } from './oberbau.js';
 import { U } from './ursprung.js';
 
 const WEIT = 400, NAH = 100, BETT = -0.17, FUSS = -0.62; // Kachelgrößen; Höhen gegen Schienenoberkante
 const key = (i, j) => (i + 5000) * 16384 + j + 5000;
-/** 0 Betonschwelle, 1 Holzschwelle; dazu 2, wenn die Schienen rostig sind. */
-const typ = e => (e.kl < 2 && e.spur > 1.3 && e.v >= 60 ? 0 : 1) + (e.kl === 3 || e.kl === 4 || e.kl === 6 ? 2 : 0);
+/** 0 Betonschwelle, 1 Holzschwelle; dazu 2, wenn die Schienen rostig sind, und 4, wenn das Gleis stillliegt und zuwächst. */
+let bahn = null; const typ = e => (e.kl < 2 && e.spur > 1.3 && e.v >= 60 ? 0 : 1) + (bahn && bahn.an[e.id] < 2 ? 6 : e.kl === 3 || e.kl === 4 || e.kl === 6 ? 2 : 0);
 
 const bandStoff = gemeinsam(new THREE.MeshStandardMaterial({ polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 }), {
   v: 'attribute vec4 gl; attribute vec2 quer; varying vec4 vGl;',
@@ -17,15 +16,17 @@ const bandStoff = gemeinsam(new THREE.MeshStandardMaterial({ polygonOffset: true
   f: 'varying vec4 vGl;',
 }, /* glsl */`
 {
-  float v = vGl.x, s = vGl.y, h = vGl.z, art = vGl.w, a = abs(v), fv = max(fwidth(v), 1e-4), fs = max(fwidth(s), 1e-4), rost = step(1.5, art), holzig = mod(art, 2.0);
+  float v = vGl.x, s = vGl.y, h = vGl.z, art = vGl.w, a = abs(v), fv = max(fwidth(v), 1e-4), fs = max(fwidth(s), 1e-4), wuchs = step(3.5, art), rost = step(1.5, mod(art, 4.0)), holzig = mod(art, 2.0);
   vec2 p = vWelt.xz * 0.5; vec4 f = texture(tFarbe, vec3(p, ${ART.schotter}.0)), n = texture(tNorm, vec3(p, ${ART.schotter}.0));
   vec3 c = mix(vec3(0.36, 0.33, 0.29), vec3(0.27, 0.235, 0.19), rost * 0.7) * f.rgb * 2.0 * mix(0.75, 1.0, n.b); float r = 0.92, m = 0.0;
   // Schwellen alle 60 cm; werden sie kleiner als ein Bildpunkt, zählt ihr Mittelwert
   float T = 0.6, q = abs(fract(s / T) - 0.5) * T, b = h * 1.78, sw = clamp((0.135 - q) / fs + 0.5, 0.0, 1.0), grob = smoothstep(0.25, 0.7, fs / T); sw = mix(sw, 0.45, grob) * clamp((b - a) / fv + 0.5, 0.0, 1.0);
   vec4 g = texture(tFarbe, vec3(vec2(s, v) * 0.6, ${ART.holz}.0)); vec3 sc = mix(vec3(0.47, 0.45, 0.42), vec3(0.2, 0.145, 0.105) * g.rgb * 2.2, holzig); c = mix(c, sc, sw);
+  // Stillgelegt: Gras und Kraut wachsen durch den Schotter
+  if (wuchs > 0.5) { float w = texture(tNorm, vec3(vWelt.xz * 0.05, ${ART.glatt}.0)).b * 0.55 + texture(tNorm, vec3(vWelt.zx * 0.19, ${ART.erde}.0)).b * 0.45, u = smoothstep(0.37, 0.57, w + a * 0.04); vec4 G = texture(tFarbe, vec3(p * 0.7, ${ART.gras}.0)); c = mix(c, mix(vec3(0.15, 0.2, 0.06), vec3(0.3, 0.27, 0.12), smoothstep(0.5, 0.75, w)) * G.rgb * 2.0, u * 0.86); }
   // Schienen
   float k = 0.036, d = abs(a - h - k), ab = min(1.0, 2.0 * k / fv), sch = clamp((k - d) / fv + 0.5, 0.0, 1.0) * mix(1.0, ab, step(2.0 * k, fv)), fuss = clamp((0.075 - d) / fv + 0.5, 0.0, 1.0) * ab;
-  c = mix(c, vec3(0.13, 0.075, 0.045), fuss * 0.8); c = mix(c, mix(vec3(0.5, 0.5, 0.5), vec3(0.22, 0.12, 0.075), rost), sch); r = mix(r, mix(0.3, 0.85, rost), sch); m = sch * (1.0 - rost) * 0.7;
+  c = mix(c, vec3(0.13, 0.075, 0.045), fuss * 0.8); c = mix(c, mix(vec3(0.5, 0.5, 0.5), mix(vec3(0.22, 0.12, 0.075), vec3(0.3, 0.13, 0.055), wuchs), rost), sch); r = mix(r, mix(0.3, 0.85, rost), sch); m = sch * (1.0 - rost) * 0.7;
   diffuseColor.rgb = c; roughnessFactor = r; metalnessFactor = m;
   normal = beulen(normal, (n.xy * 2.0 - 1.0) * 1.1 * (1.0 - max(sw, sch)), dFdx(vWelt.xz), dFdy(vWelt.xz));
 }`);
@@ -33,15 +34,31 @@ const bandStoff = gemeinsam(new THREE.MeshStandardMaterial({ polygonOffset: true
 const glasStoff = new THREE.MeshStandardMaterial({ color: '#c4d6dc', transparent: true, opacity: 0.2, roughness: 0.12, metalness: 0.1, side: THREE.DoubleSide, depthWrite: false });
 const lin = c => { const f = new THREE.Color(c); return [f.r, f.g, f.b]; };
 /** Querschnitt einer Schiene um die Mitte v: [v0, y0, v1, y1, Oberfläche, Farbe]. */
-const profil = (v, rost) => { const K = rost ? lin('#7b5a48') : lin('#c9cccd'), S = lin('#6d4f3e'), k = 0.036, s = 0.012, u = 0.075; return [[v + k, 0, v - k, 0, rost ? ART.guss : ART.stahl, K], [v - k, 0, v - s, -0.045, ART.guss, S], [v + s, -0.045, v + k, 0, ART.guss, S], [v - s, -0.045, v - u, BETT + 0.015, ART.guss, S], [v + u, BETT + 0.015, v + s, -0.045, ART.guss, S]]; };
+const profil = (v, rost) => { const K = rost > 1 ? lin('#96512f') : rost ? lin('#7b5a48') : lin('#c9cccd'), S = lin(rost > 1 ? '#7d4124' : '#6d4f3e'), k = 0.036, s = 0.012, u = 0.075; return [[v + k, 0, v - k, 0, rost ? ART.guss : ART.stahl, K], [v - k, 0, v - s, -0.045, ART.guss, S], [v + s, -0.045, v + k, 0, ART.guss, S], [v - s, -0.045, v - u, BETT + 0.015, ART.guss, S], [v + u, BETT + 0.015, v + s, -0.045, ART.guss, S]]; };
 let schwelle = null, bock = null;
 const schwellen = () => schwelle ??= [0, 1].map(holz => { const f = new Form(holz ? 'holz' : 'putz'), c = holz ? '#6b5340' : '#a9a59b'; f.box(0, -0.29, 0, holz ? 0.25 : 0.28, holz ? 0.17 : 0.175, 1, c); if (!holz) f.box(0, -0.118, 0, 0.2, 0.012, 0.36, '#99958c'); return f.geometrie(); });
 
+const SPUR = 0.56;
+function prellbock() {
+  const f = new Form('holz');
+  for (const s of [-1, 1]) f.box(0.1, -0.3, s * SPUR, 0.26, 1.5, 0.26, '#6f5642').koerper(new THREE.BoxGeometry(0.22, 1.75, 0.22), 0.72, 0.28, s * SPUR, '#6f5642', 0, 0, 0.75);
+  f.rund(-0.1, 0.66, 0, 0.24, 0.46, 2.1, '#a3231b', 0.03).mit('lack').box(-0.225, 0.68, 0, 0.012, 0.42, 0.5, '#f1ede2');
+  f.mit('schotter').box(1.0, -0.6, 0, 1.6, 0.45, 2.6, '#a59a8a');
+  return f.geometrie();
+}
+let kraut = null;
+/** Grasbüschel zwischen den Schwellen stillgelegter Gleise. */
+const bueschel = () => { if (kraut) return kraut; const f = new Form('gras'); for (let i = 0; i < 9; i++) { const w = i * 2.4, r = 0.06 + (i % 4) * 0.07, h = 0.24 + (i * 7 % 5) * 0.07, x = Math.cos(w) * r, z = Math.sin(w) * r, b = 0.055, n = [-Math.sin(w) * b, Math.cos(w) * b], t = [x * 2.1, h, z * 2.1], a = [x + n[0], 0, z + n[1]], c = [x - n[0], 0, z - n[1]], F = ['#6f8a3a', '#8a9446', '#5d7a30', '#a39a55'][i % 4]; f.viereck(a, c, t, t, F).viereck(c, a, t, t, F); } return kraut = f.geometrie(); };
 export class Gleisbild {
+  /** Zeichnet Gleise neu, deren Zustand sich geändert hat. */
+  bahnSetzen(b) { bahn = b; }
+  auffrischen(kanten) { const W = new Set(), N = new Set(), G = this.G; for (const id of kanten) { const e = G.kanten[id]; for (let i = e.von; i < e.bis; i++) { const n = Math.max(1, Math.ceil(Math.hypot(G.X[i + 1] - G.X[i], G.Z[i + 1] - G.Z[i]) / 60)); for (let q = 0; q <= n; q++) { const x = G.X[i] + (G.X[i + 1] - G.X[i]) * q / n, z = G.Z[i] + (G.Z[i + 1] - G.Z[i]) * q / n; W.add(key(Math.floor(x / WEIT), Math.floor(z / WEIT))); N.add(key(Math.floor(x / NAH), Math.floor(z / NAH))); } } } for (const [m, s] of [[this.weit, W], [this.nah, N]]) for (const k of s) if (m.has(k)) this.weg(m, k); }
+
   constructor(gruppe, welt, gleise) {
     this.welt = welt; this.G = gleise; this.gruppe = new THREE.Group(); gruppe.add(this.gruppe); this.weit = new Map(); this.nah = new Map(); this.weite = 90; this.sicht = 2600;
     this.bauten = new Map(); for (const b of welt.land.bauten) { let x = 0, z = 0; for (const p of b.P) { x += p.x; z += p.z; } b.x = x / b.P.length; b.z = z / b.P.length; b.r = Math.max(...b.P.map(p => Math.hypot(p.x - b.x, p.z - b.z))); const k = key(Math.floor(b.x / WEIT), Math.floor(b.z / WEIT)); let l = this.bauten.get(k); if (!l) this.bauten.set(k, l = []); l.push(b); }
   }
+  steigDazu(b) { let x = 0, z = 0; for (const p of b.P) { x += p.x; z += p.z; } b.x = x / b.P.length; b.z = z / b.P.length; b.r = Math.max(...b.P.map(p => Math.hypot(p.x - b.x, p.z - b.z))); const k = key(Math.floor(b.x / WEIT), Math.floor(b.z / WEIT)); let l = this.bauten.get(k); if (!l) this.bauten.set(k, l = []); l.push(b); if (this.weit.has(k)) this.weg(this.weit, k); }
   /** Gemauerter Bogen zwischen zwei Pfeilern. */
   bogen(f, A, B, b, rand, c) {
     const l = Math.hypot(B.x - A.x, B.z - A.z), r = l / 2 - rand, N = 10, P = []; for (let i = 0; i <= N; i++) { const w = Math.PI * (1 - i / N), u = (l / 2 + Math.cos(w) * r) / l; P.push([u, A.y + (B.y - A.y) * u, -r * 0.92 - 0.6 + Math.sin(w) * r * 0.92]); }
@@ -101,7 +118,7 @@ export class Gleisbild {
     if (b.art < 2) { // Bahnsteig; als Linie eingetragene bekommen 2,8 m Breite
       let R = P; if (b.art === 1) { const l = [], r = []; P.forEach((p, i) => { const a = P[Math.max(0, i - 1)], c = P[Math.min(P.length - 1, i + 1)], w = Math.hypot(c.x - a.x, c.z - a.z) || 1, nx = -(c.z - a.z) / w * 1.4, nz = (c.x - a.x) / w * 1.4; l.push({ x: p.x + nx, z: p.z + nz }); r.unshift({ x: p.x - nx, z: p.z - nz }); }); R = [...l, ...r]; }
       if (R.length < 3) return; let F = 0; R.forEach((a, i) => { const c = R[(i + 1) % R.length]; F += a.x * c.z - c.x * a.z; }); if (F < 0) R.reverse(); // gegen den Uhrzeigersinn von oben gesehen
-      const H = R.map(p => hoehe(p.x, p.z) + 0.5), v = (i, y) => [R[i].x - t.x, y, R[i].z - t.z]; f.mit('mauer'); R.forEach((_, i) => { const k = (i + 1) % R.length; f.viereck(v(k, H[k] - 0.12), v(k, H[k] - 2), v(i, H[i] - 2), v(i, H[i] - 0.12), '#97897b'); }); f.mit('fels'); R.forEach((_, i) => { const k = (i + 1) % R.length; f.viereck(v(k, H[k]), v(k, H[k] - 0.12), v(i, H[i] - 0.12), v(i, H[i]), '#d9d5ca'); });
+      const H = R.map(p => hoehe(p.x, p.z) + 0.5), v = (i, y) => [R[i].x - t.x, y, R[i].z - t.z]; f.mit('mauer'); R.forEach((_, i) => { const k = (i + 1) % R.length; f.viereck(v(k, H[k] - 0.12), v(k, H[k] - 2), v(i, H[i] - 2), v(i, H[i] - 0.12), '#97897b'); }); f.mit('putz'); R.forEach((_, i) => { const k = (i + 1) % R.length; f.viereck(v(k, H[k]), v(k, H[k] - 0.12), v(i, H[i] - 0.12), v(i, H[i]), '#d9d5ca'); });
       f.mit('putz'); for (const [a, c, d] of THREE.ShapeUtils.triangulateShape(R.map(p => new THREE.Vector2(p.x, p.z)), [])) { const A = v(a, H[a]), B = v(c, H[c]), C = v(d, H[d]), um = (B[0] - A[0]) * (C[2] - A[2]) - (B[2] - A[2]) * (C[0] - A[0]) > 0; f.p.push(...A, ...(um ? [...C, ...B] : [...B, ...C])); for (let q = 0; q < 3; q++) { f.n.push(0, 1, 0); f.c.push(...GRAU); f.a.push(f.art); } }
       return;
     }
@@ -131,15 +148,15 @@ export class Gleisbild {
     }
   }
   nahBauen(i, j) {
-    const t = { x: i * NAH, z: j * NAH, netze: [], mx: (i + 0.5) * NAH, mz: (j + 0.5) * NAH }, p = [], n = [], c = [], a = [], I = [], S = [[], []], Q = new THREE.Object3D();
+    const t = { x: i * NAH, z: j * NAH, netze: [], mx: (i + 0.5) * NAH, mz: (j + 0.5) * NAH }, p = [], n = [], c = [], a = [], I = [], S = [[], [], []], Q = new THREE.Object3D();
     for (const L of this.laeufe(i, j, NAH)) {
-      const e = L.e; if (e.tunnel) continue; const h = e.spur / 2 + 0.036, ro = typ(e) > 1, F = [...profil(-h, ro), ...profil(h, ro)], O = []; let s0 = this.meterBis(e, L.von); const s1 = s0;
+      const e = L.e; if (e.tunnel) continue; const h = e.spur / 2 + 0.036, wild = typ(e) > 3, ro = wild ? 2 : typ(e) > 1 ? 1 : 0, F = [...profil(-h, ro), ...profil(h, ro)], O = []; let s0 = this.meterBis(e, L.von); const s1 = s0;
       for (let q = L.von; q < L.bis; q++) { const l = Math.hypot(this.G.X[q + 1] - this.G.X[q], this.G.Z[q + 1] - this.G.Z[q]); this.G.stueck(e, q, 9, (x, y, z, tx, tz, s) => O.push([x - t.x, y, z - t.z, tx, tz, s0 + s]), q === L.von); s0 += l; }
       for (const [v0, y0, v1, y1, art, f] of F) { const dv = v1 - v0, dy = y1 - y0, l = Math.hypot(dv, dy), nv = dy / l, ny = -dv / l; O.forEach((o, k) => { const b = p.length / 3; for (const [v, y] of [[v0, y0], [v1, y1]]) { p.push(o[0] - o[4] * v, o[1] + y, o[2] + o[3] * v); n.push(-o[4] * nv, ny, o[3] * nv); c.push(...f); a.push(art); } if (k + 1 < O.length) I.push(b, b + 2, b + 1, b + 1, b + 2, b + 3); }); }
-      let k = 0; for (let m = Math.ceil(s1 / 0.6 - 0.5); (m + 0.5) * 0.6 < s0; m++) { const s = (m + 0.5) * 0.6; while (k < O.length - 2 && O[k + 1][5] < s) k++; const A = O[k], B = O[k + 1], u = (s - A[5]) / (B[5] - A[5] || 1); Q.position.set(A[0] + (B[0] - A[0]) * u, A[1] + (B[1] - A[1]) * u, A[2] + (B[2] - A[2]) * u); Q.rotation.set(0, -Math.atan2(A[4], A[3]), 0); Q.scale.set(1, 1, e.spur * 1.78); Q.updateMatrix(); S[typ(e) & 1].push(Q.matrix.toArray()); }
+      let k = 0; for (let m = Math.ceil(s1 / 0.6 - 0.5); (m + 0.5) * 0.6 < s0; m++) { const s = (m + 0.5) * 0.6; while (k < O.length - 2 && O[k + 1][5] < s) k++; const A = O[k], B = O[k + 1], u = (s - A[5]) / (B[5] - A[5] || 1); Q.position.set(A[0] + (B[0] - A[0]) * u, A[1] + (B[1] - A[1]) * u, A[2] + (B[2] - A[2]) * u); Q.rotation.set(0, -Math.atan2(A[4], A[3]), 0); Q.scale.set(1, 1, e.spur * 1.78); Q.updateMatrix(); S[typ(e) & 1].push(Q.matrix.toArray()); if (wild && m % 2 === 0) { const w = Math.sin(m * 12.9898 + e.id) * 43758.5453, f = w - Math.floor(w), v = (f - 0.5) * 3.2; Q.position.x -= A[4] * v; Q.position.z += A[3] * v; Q.position.y += BETT; Q.rotation.y = f * 40; Q.scale.setScalar(0.55 + f * 0.75); Q.updateMatrix(); S[2].push(Q.matrix.toArray()); } }
     }
     if (!p.length) return t; const g = new THREE.BufferGeometry(); for (const [w, v, z] of [['position', p, 3], ['normal', n, 3], ['color', c, 3], ['art', a, 1]]) g.setAttribute(w, new THREE.Float32BufferAttribute(v, z)); g.setIndex(I); this.netz(g, stoff, t).layers.set(1);
-    S.forEach((l, w) => { if (!l.length) return; const m = new THREE.InstancedMesh(schwellen()[w], stoff, l.length); l.forEach((x, k) => m.instanceMatrix.array.set(x, k * 16)); m.computeBoundingSphere(); m.matrixAutoUpdate = false; m.receiveShadow = true; m.layers.set(1); m.ox = t.x; m.oz = t.z; this.stellen(m); this.gruppe.add(m); t.netze.push(m); }); return t;
+    S.forEach((l, w) => { if (!l.length) return; const m = new THREE.InstancedMesh(w === 2 ? bueschel() : schwellen()[w], stoff, l.length); l.forEach((x, k) => m.instanceMatrix.array.set(x, k * 16)); m.computeBoundingSphere(); m.matrixAutoUpdate = false; m.receiveShadow = true; m.layers.set(1); m.ox = t.x; m.oz = t.z; this.stellen(m); this.gruppe.add(m); t.netze.push(m); }); return t;
   }
   weg(m, k) { const t = m.get(k); for (const n of t.netze) { this.gruppe.remove(n); if (n.isInstancedMesh) n.dispose(); else n.geometry.dispose(); } m.delete(k); }
   /** Baut Kacheln in der Nähe und räumt ferne weg; budget in Millisekunden. */

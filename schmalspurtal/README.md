@@ -6,7 +6,18 @@ Eisenbahnspiel fürs iPhone auf der echten Karte von Sachsen. three.js 0.188, l�
 - `App/`: Swift-Hülle mit WKWebView. Spielstand: `sachsen.json`. Der Stand des früheren Modus (`spielstand.json`) bleibt unberührt.
 - `karte/`: Aufbereitung der Kartendaten, `karte/daten/`: das Ergebnis.
 - Der frühere Modus mit Zufallswelt ist im Release `build-11` zu finden (Commit `055a19f`).
-- `gleis.js`, `kurven.js`, `oberbau.js`, `parallel.js`, `ausbau.js`, `signale.js`, `zug.js`, `fahrplan.js`, `modelle.js`, `rauch.js` und `schilder.js` sind noch nicht eingebunden und werden in Etappe 2 weiterverwendet.
+
+## Spiel (Etappe 2)
+
+- Strecken kaufen und instand setzen. Was dem Spieler nicht gehört, ist rostig und zugewachsen.
+- Eingleisige Abschnitte zweigleisig ausbauen (`zweitgleis.js`): neues Gleis mit Weichen an beiden Enden, Bahnsteige an Haltepunkten.
+- `bahn.js`: Besitz, Blockabschnitte, Bahnsteige, Fahrwege. `fahrt.js`: Züge, Fahrplan, Belegung ohne Verklemmen, Umsetzen der Dampflok. `betrieb.js`: Geld, Kauf, Speichern, Oberfläche. `signalbild.js`: Signale.
+- Normalspur und 750 mm sind getrennte Netze. Güterverkehr folgt später.
+- Spielstand ab Version 3 mit Strecken und Zügen; Stände der Versionen 1 und 2 werden weiter geladen.
+
+## Fahrzeuge
+
+Alle Fahrzeuge sind in `fahrzeuge.js` selbst im Code modelliert, an Vorbilder angelehnt und ohne Logos oder Schriftzüge: Diesellok nach Siemens ER20 (Baureihe 223), Reichsbahn-Abteilwagen mit Steuerwagen, rote Doppelstockwagen mit Steuerwagen, 750-mm-Dampflok nach Baureihe 99.77-79 mit Schmalspurwagen. Texturen entstehen im Code.
 
 ## Maßstab
 
