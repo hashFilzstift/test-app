@@ -92,6 +92,9 @@ from shapely.geometry import LineString, Polygon
 from shapely.ops import polygonize, unary_union
 from shapely.strtree import STRtree
 LI = [LineString(k['P']) for k in GL['K']]; TU = [bool(k['a'][5]) for k in GL['K']]; TR = STRtree(LI); BAU = []; weg = 0
+def frei(G_, mehr):  # Fläche ohne den Raum, den Züge auf den Gleisen daneben brauchen
+    w = [LI[k].buffer((1.72 if GL['K'][k]['a'][0] > 1300 else 1.35) + mehr) for k in TR.query(G_.buffer(3)) if not TU[k]]
+    return (G_.difference(unary_union(w)) if w else G_).buffer(-0.45, join_style=2).buffer(0.45, join_style=2)
 def richtung(l, p): s = l.project(p); a, b = l.interpolate(max(0, s - 4)), l.interpolate(min(l.length, s + 4)); return math.atan2(b.y - a.y, b.x - a.x)
 for a, P, h in GL['bau']:
     if a < 2:  # nur Bahnsteige, die wirklich an einem oberirdischen Gleis liegen; sonst sind es Straßenbahn oder Tunnel
@@ -104,10 +107,18 @@ for a, P, h in GL['bau']:
                 if d < 0.9 or abs(math.sin(w)) > 0.45: continue
             gut += 1
         if gut < n * 0.5: weg += 1; continue
-        BAU.append((a, P, h)); continue
+        # Kante mit echtem Abstand zur Gleismitte: In der Karte ragen viele Bahnsteige ins Gleis, Linien liegen oft auf der Kante
+        F_ = Polygon(P).buffer(0) if a == 0 else L_.buffer(2.6, cap_style=2); F_ = frei(F_, 0)
+        for q in getattr(F_, 'geoms', [F_]):
+            if q.area > 15: BAU.append((0, np.array(q.simplify(0.12).exterior.coords)[:-1], h))
+        continue
     if a != 2: BAU.append((a, P, h)); continue
     G_ = Polygon(P).buffer(0); innen = [k for k in TR.query(G_) if not TU[k]]; T_ = [LI[k].intersection(G_) for k in innen]; laenge = sum(t.length for t in T_)
-    if laenge < 60: BAU.append((a, P, h)); continue
+    if laenge < 60:
+        F_ = frei(G_, 0.8)
+        for q in getattr(F_, 'geoms', [F_]):
+            if q.area > 25: BAU.append((2, np.array(q.simplify(0.12).exterior.coords)[:-1], h))
+        continue
     halle = G_.intersection(unary_union([t.buffer(10, cap_style=2) for t in T_ if t.length > 1]).buffer(6).buffer(-6)); hy = float(np.median(np.concatenate([GL['K'][k]['y'] for k in innen])))
     for q in getattr(halle, 'geoms', [halle]):
         if q.area > 250: BAU.append((5, np.array(q.simplify(0.8).exterior.coords)[:-1], hy))
