@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { uni, LAMPEN } from './stoffe.js';
 import { klemme, weich, misch } from './form.js';
+import { U } from './ursprung.js';
 
 const SONNE = [[-0.06, '#ff7a3a'], [0.08, '#ff9a55'], [0.22, '#ffc78a'], [0.45, '#ffe9c8'], [1, '#fff1da']].map(([h, f]) => [h, new THREE.Color(f)]);
 const HOEHE = 0.34; // Neigung der Sonnenbahn
@@ -43,9 +44,9 @@ export class Tageslauf {
     for (const q of sp.zuege) if (Math.hypot(q.netze[0].position.x - k.x, q.netze[0].position.z - k.z) < 260) { const v = new THREE.Vector3(q.dir >= 0 ? 3 : -3, 1.9, 0), o = q.anLok(v), d = new THREE.Vector3(q.dir >= 0 ? 1 : -1, -0.09, 0).applyQuaternion(q.netze[0].quaternion).normalize(); scheinen.push([o, d, q]); }
     if (k.art === 'stand' && sp.gewaehlt && zahl) { const o = sp.gewaehlt.anLok(new THREE.Vector3(-1.7, 2.95, 0)); P[n].set(o.x, o.y, o.z, 2.6); R[n++].set(0, 0, 0, 0.5); }
     for (const [o, d] of scheinen.slice(0, 4)) if (n < zahl) { P[n].set(o.x, o.y, o.z, 46); R[n++].set(d.x, d.y, d.z, 2.6); }
-    for (const p of this.nahe ?? []) { if (n >= zahl) break; P[n].set(p.x, p.y, p.z, 13); R[n++].set(0, 0, 0, 1); }
+    for (const p of this.nahe ?? []) { if (n >= zahl) break; P[n].set(p.x - U.x, p.y, p.z - U.z, 13); R[n++].set(0, 0, 0, 1); }
     uni.lampen.value = n;
-    this.glanz.setzen([...(this.alle ?? []).map(p => [p.x, p.y, p.z, 1, 0.72, 0.4, 0.75]), ...scheinen.flatMap(([, , q]) => [-0.72, 0.72].map(s => { const o = q.anLok(new THREE.Vector3(q.dir >= 0 ? 3.1 : -3.15, q.art === 'dampf' || q.dir < 0 ? 1.29 : 2.09, q.art === 'dampf' || q.dir < 0 ? s : s * 0.58)); return [o.x, o.y, o.z, 1, 0.86, 0.6, 0.8]; })), ...(sp.signale?.sichtbar ?? []).map(([x, y, z, c]) => [x, y, z, c.r, c.g, c.b, 0.5])], nacht);
+    this.glanz.setzen([...(this.alle ?? []).map(p => [p.x - U.x, p.y, p.z - U.z, 1, 0.72, 0.4, 0.75]), ...scheinen.flatMap(([, , q]) => [-0.72, 0.72].map(s => { const o = q.anLok(new THREE.Vector3(q.dir >= 0 ? 3.1 : -3.15, q.art === 'dampf' || q.dir < 0 ? 1.29 : 2.09, q.art === 'dampf' || q.dir < 0 ? s : s * 0.58)); return [o.x, o.y, o.z, 1, 0.86, 0.6, 0.8]; })), ...(sp.signale?.sichtbar ?? []).map(([x, y, z, c]) => [x, y, z, c.r, c.g, c.b, 0.5])], nacht);
   }
 }
 /** Weicher Lichthof um jede Lampe. */

@@ -10,7 +10,7 @@ Eisenbahnspiel fürs iPhone auf der echten Karte von Sachsen. three.js 0.188, l�
 
 ## Maßstab
 
-1 Einheit = 10 m Strecke = 5 m Höhe. Züge und Häuser stehen in Originalgröße, angezeigt werden echte Kilometer.
+1:1, eine Einheit ist ein Meter, auch in der Höhe. Gerechnet wird in Kartenmetern, gezeichnet relativ zu einem Nullpunkt, der mit der Kamera wandert (`ursprung.js`).
 
 ## Kartendaten
 
@@ -18,9 +18,9 @@ Bahnnetz, Bahnhöfe, Gewässer, Orte, Grenzen und Bodenbedeckung: **© OpenStree
 
 Höhen: **Copernicus DEM GLO-30**, © DLR e.V. 2010-2014 und © Airbus Defence and Space GmbH 2014-2018, bereitgestellt im Rahmen von COPERNICUS durch die Europäische Union und die ESA; alle Rechte vorbehalten.
 
-Die Linien sind geglättet, dicht beieinanderliegende Gleise zu einer Trasse und sehr nahe Haltepunkte zu einem Bahnhof zusammengefasst. Täler und Flüsse sind passend dazu leicht verschoben.
+Jedes in OpenStreetMap eingetragene Eisenbahngleis liegt an seiner echten Stelle, auch in Bahnhöfen (`gleise.bin`). Die Höhe je Gleis ist aus dem Geländemodell mit Höchststeigungen berechnet. Bahnsteige, Empfangsgebäude, Lokschuppen und Drehscheiben stehen auf ihrem echten Grundriss, Wohnhäuser sind nach Siedlungsflächen verteilt. `netz.json` enthält das vereinfachte Streckennetz für Karte und Suche.
 
 Neu erzeugen:
 
 1. Workflow „Kartendaten laden“ von Hand starten, er legt die Rohdaten im Vorab-Release `karte-roh` ab.
-2. Alle Dateien nach `roh/` laden, dann `strecken.py`, `gewaesser.py`, `hoehenlage.py` und `packen.py` aus `karte/` nacheinander mit `roh` aufrufen, `packen.py` zusätzlich mit `karte/daten`.
+2. Alle Dateien nach `roh/` laden, dann `strecken.py`, `gewaesser.py`, `gleise.py` und `packen.py` aus `karte/` nacheinander mit `roh` aufrufen, `packen.py` zusätzlich mit `karte/daten`.

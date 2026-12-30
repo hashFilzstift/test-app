@@ -53,7 +53,7 @@ function schwelle(fein) {
   return f.geometrie();
 }
 function lasche() { const f = new Form('guss'); for (const q of [-1, 1]) { f.box(0, KOPF - 0.125, q * 0.024, 0.5, 0.06, 0.02, '#594338'); for (const x of [-0.17, -0.06, 0.06, 0.17]) f.rohr(x, KOPF - 0.094, q * 0.045, 0.017, 0.03, '#4a3d36', 'z', 0.017, 6); } f.mit('guss').box(0, KOPF - 0.01, 0, 0.012, 0.012, 0.086, '#15130f'); return f.geometrie(); }
-function prellbock() {
+export function prellbock() {
   const f = new Form('holz');
   for (const s of [-1, 1]) f.box(0.1, -0.3, s * SPUR, 0.26, 1.5, 0.26, '#6f5642').koerper(new THREE.BoxGeometry(0.22, 1.75, 0.22), 0.72, 0.28, s * SPUR, '#6f5642', 0, 0, 0.75);
   f.rund(-0.1, 0.66, 0, 0.24, 0.46, 2.1, '#a3231b', 0.03).mit('lack').box(-0.225, 0.68, 0, 0.012, 0.42, 0.5, '#f1ede2');

@@ -1,9 +1,12 @@
 // Spielablauf, Kamera, Eingabe und Anzeige.
 import * as THREE from 'three';
 import { Blick, klemme, misch } from './form.js';
-import { landLaden, HOEHENMETER } from './land.js';
+import { landLaden } from './land.js';
 import { Welt } from './welt.js';
 import { Strecken } from './strecken.js';
+import { Gleise } from './gleise.js';
+import { Gleisbild } from './gleisbild.js';
+import { U, verschieben } from './ursprung.js';
 import { Karte } from './karte.js';
 import { Himmel } from './himmel.js';
 import { Tageslauf } from './licht.js';
@@ -22,11 +25,11 @@ const einfach = t => t.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g
 
 // Grafikstufen: Auflösung, Schattenkarte, Schattenweite, Spiegelung, Gras, Weite der feinen Bäume und Häuser
 const STUFEN = {
-  hoch: { name: 'Hoch', dpr: 2, schatten: 2048, spiegel: 0.5, gras: 6500, baum: 85, haus: 120, wald: 560, orte: 900, takt: 1 },
-  mittel: { name: 'Mittel', dpr: 1.5, schatten: 1536, spiegel: 0.35, gras: 2500, baum: 55, haus: 75, wald: 440, orte: 750, takt: 2 },
-  niedrig: { name: 'Niedrig', dpr: 1.15, schatten: 1024, spiegel: 0, gras: 0, baum: 26, haus: 40, wald: 320, orte: 560, takt: 3 },
+  hoch: { name: 'Hoch', dpr: 2, schatten: 2048, spiegel: 0.5, gras: 6500, baum: 85, haus: 120, wald: 560, orte: 1300, gleis: 90, takt: 1 },
+  mittel: { name: 'Mittel', dpr: 1.5, schatten: 1536, spiegel: 0.35, gras: 2500, baum: 55, haus: 75, wald: 440, orte: 1000, gleis: 60, takt: 2 },
+  niedrig: { name: 'Niedrig', dpr: 1.15, schatten: 1024, spiegel: 0, gras: 0, baum: 26, haus: 40, wald: 320, orte: 750, gleis: 38, takt: 3 },
 };
-const REIHE = Object.keys(STUFEN), WEIT = 800;
+const REIHE = Object.keys(STUFEN), WEIT = 1100, TEMPO = [1, 2, 5, 10, 20];
 
 class Spiel {
   constructor(land) {
@@ -36,12 +39,12 @@ class Spiel {
     r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFShadowMap; r.toneMapping = THREE.ACESFilmicToneMapping; r.toneMappingExposure = 0.92; r.info.autoReset = false;
     texturenErzeugen();
     this.szene = new THREE.Scene();
-    this.auge = new THREE.PerspectiveCamera(46, 1, 0.3, 5200); this.auge.layers.enable(1); // Gras und Linien; fehlen im Spiegelbild
+    this.auge = new THREE.PerspectiveCamera(46, 1, 0.3, 9000); this.auge.layers.enable(1); // Gras und Linien; fehlen im Spiegelbild
     this.himmel = new Himmel(r, this.szene); this.zuege = []; this.tageslauf = new Tageslauf(this);
     this.sicht = new THREE.Frustum(); this.blick = new Blick(); this.messung = { bilder: 0, zeit: 0, ruhe: 3 };
     this.kam = { x: 0, z: 0, y: 6, weit: 190, dreh: 0.6, neig: 0.42, art: 'frei', off: 0 }; this.minute = 9.5 * 60; this.zeit = 1; this.laeuft = false; this.blatt = null; this.start = null; this.meldungen = new Map(); this.schildKn = [];
     const s = this.gespeichert(), g = s?.grafik; this.stufe = STUFEN[g?.stufe] ? g.stufe : 'hoch'; this.zeigeFps = !!g?.fps; this.immerTag = !!g?.tag;
-    this.welt = new Welt(land, this.szene); this.strecken = this.welt.trassen = new Strecken(land, this.welt.erde, this.szene); this.karte = new Karte(this);
+    this.welt = new Welt(land, this.szene); this.strecken = new Strecken(land); this.gleise = new Gleise(land); this.gleise.tunnelPruefen(this.welt.erde); this.welt.gleise = this.gleise; this.gleisbild = this.welt.gleisbild = new Gleisbild(this.welt.gruppe, this.welt, this.gleise); this.karte = new Karte(this);
     this.eingabe(); this.knoepfe(); this.breite = innerWidth; this.hoehe = innerHeight; addEventListener('resize', () => this.groesse()); this.grafik(this.stufe);
     // Titelbild: Elbe bei Rathen
     const t = this.halt('Kurort Rathen') ?? this.strecken.halte[0]; this.springen(t.x, t.z, 260); this.kam.neig = 0.34; this.kam.dreh = 2.2; this.kameraStellen(0); this.vollLaden();
@@ -55,21 +58,21 @@ class Spiel {
 
   // ---------- Spielstand ----------
   alterStand() { try { return !!localStorage.getItem(ALT); } catch { return false; } }
-  gespeichert() { try { const d = JSON.parse(window.GESPEICHERT || localStorage.getItem(SCHLUESSEL) || 'null'); return d?.v === 1 && d.kam && Number.isFinite(d.kam.x + d.kam.z) ? d : null; } catch { return null; } }
+  gespeichert() { try { const d = JSON.parse(window.GESPEICHERT || localStorage.getItem(SCHLUESSEL) || 'null'); return (d?.v === 1 || d?.v === 2) && d.kam && Number.isFinite(d.kam.x + d.kam.z) ? d : null; } catch { return null; } }
   sichern() {
     if (!this.laeuft) return; const { x, z, weit, dreh, neig } = this.kam;
-    const d = JSON.stringify({ v: 1, land: 'sachsen', start: this.start?.name ?? null, minute: Math.round(this.minute * 10) / 10, kam: { x, z, weit, dreh, neig }, grafik: { stufe: this.stufe, fps: this.zeigeFps, tag: this.immerTag } });
+    const d = JSON.stringify({ v: 2, land: 'sachsen', start: this.start?.name ?? null, minute: Math.round(this.minute * 10) / 10, kam: { x, z, weit, dreh, neig }, grafik: { stufe: this.stufe, fps: this.zeigeFps, tag: this.immerTag } });
     window.GESPEICHERT = nativ ? d : undefined; try { localStorage.setItem(SCHLUESSEL, d); } catch { /* Speicher gesperrt */ }
     melde({ typ: 'sichern', daten: d });
   }
-  laden(d) { this.start = this.halt(d.start) ?? null; this.minute = d.minute ?? this.minute; const k = d.kam; Object.assign(this.kam, { dreh: k.dreh, neig: k.neig }); this.springen(k.x, k.z, k.weit); }
+  laden(d) { this.start = this.halt(d.start) ?? null; this.minute = d.minute ?? this.minute; const k = d.kam, m = d.v === 1 ? 10 : 1; Object.assign(this.kam, { dreh: k.dreh, neig: k.neig }); this.springen(k.x * m, k.z * m, k.weit); } // Stände der ersten Fassung waren im Maßstab 1:10
   starten() {
     this.laeuft = true; this.waehlt = false; document.body.classList.add('laeuft'); document.body.classList.remove('waehlt'); $('uhr').textContent = uhrzeit(this.minute); this.sichern(); melde({ typ: 'tippen' });
   }
 
   // ---------- Bild ----------
   sichtNeu() { const k = this.auge; k.updateMatrixWorld(); this.sicht.setFromProjectionMatrix(this.mvp = (this.mvp ?? new THREE.Matrix4()).multiplyMatrices(k.projectionMatrix, k.matrixWorldInverse)); }
-  vollLaden() { this.kameraStellen(0); this.sichtNeu(); this.welt.vollLaden(this.auge, this.sicht); this.blick.nr++; this.welt.wasser.schmutz = true; this.blick.neu(this.auge); this.welt.wasser.aktuell(this.auge, this.blick, this.sicht, true); this.strecken.aktuell(this.auge, true); }
+  vollLaden() { this.kameraStellen(0); this.sichtNeu(); this.welt.vollLaden(this.auge, this.sicht); this.blick.nr++; this.welt.wasser.schmutz = true; this.blick.neu(this.auge); this.welt.wasser.aktuell(this.auge, this.blick, this.sicht, true); this.gleisbild.aktuell(this.auge, this.blick, 1e6); }
   /** Setzt die Kamera an eine andere Stelle und lädt das Gelände dort vor. */
   springen(x, z, weit) { this.flugEnde(); Object.assign(this.kam, { x, z, weit, art: 'frei', y: this.welt.erde.grund(x, z) }); this.kameraStellen(0); this.sichtNeu(); this.welt.aktuell(this.auge, this.sicht, 450); }
   groesse() {
@@ -82,7 +85,7 @@ class Spiel {
     const q = STUFEN[name], s = this.himmel.licht.shadow; this.stufe = name; stoffStufe(REIHE.indexOf(name));
     if (s.mapSize.x !== q.schatten) { s.mapSize.set(q.schatten, q.schatten); s.map?.dispose(); s.map = null; }
     this.welt.wasser.stufe(q.spiegel); Object.assign(this.welt.natur, { nahWeite: q.baum, grasZahl: q.gras, weite: q.wald }); uni.waldWeite.value = q.wald; this.welt.natur.ort.x = this.welt.natur.grasOrt.x = 1e9;
-    Object.assign(this.welt.haeuser, { nah: q.haus, weite: q.orte, nr: -1 }); this.messung.ruhe = 3; this.groesse();
+    Object.assign(this.welt.haeuser, { nah: q.haus, weite: q.orte, nr: -1 }); this.gleisbild.weite = q.gleis; this.messung.ruhe = 3; this.groesse();
   }
   /** Misst die Bilder je Sekunde und schaltet bei dauerhaft unter 45 eine Stufe herunter. */
   messen(dt) {
@@ -118,17 +121,20 @@ class Spiel {
     this.messwerte = zeile;
   }
   bild(dt) {
-    if (this.laeuft) { this.minute += dt * this.zeit; this.uhr = (this.uhr ?? 0) + dt; if (this.uhr > 0.25) { this.uhr = 0; $('uhr').textContent = uhrzeit(this.minute); } } else if (!this.karte.offen) this.kam.dreh += dt * 0.03;
+    if (this.laeuft) { this.minute += dt * this.zeit / 60; this.uhr = (this.uhr ?? 0) + dt; if (this.uhr > 0.25) { this.uhr = 0; $('uhr').textContent = uhrzeit(this.minute); } } else if (!this.karte.offen) this.kam.dreh += dt * 0.03;
     if (this.karte.offen) { this.karte.zeichnen(); return; }
     this.fliegen(dt); this.kameraStellen(dt); this.zeichnen(dt); this.ueberlagern();
   }
   zeichnen(dt) {
     uni.zeit.value += dt; this.tageslauf.aktuell(dt, this.minute);
     const k = this.auge, W = this.welt, r = this.renderer; this.sichtNeu(); this.blick.neu(k);
-    W.aktuell(k, this.sicht, this.flug ? 5 : 4); this.strecken.aktuell(k); W.haeuser.aktuell(this.blick); W.natur.aktuell(this.blick, this.kam, k); W.wasser.aktuell(k, this.blick, this.sicht);
+    if (verschieben(k.position.x, k.position.z)) { W.verschieben(); this.blick.nr++; }
+    W.aktuell(k, this.sicht, this.flug ? 5 : 4); this.gleisbild.aktuell(k, this.blick); W.haeuser.aktuell(this.blick); W.natur.aktuell(this.blick, this.kam, k); W.wasser.aktuell(k, this.blick, this.sicht);
     // Schatten nicht in jedem Bild neu
     r.info.reset(); r.shadowMap.autoUpdate = false; this.bildNr = (this.bildNr ?? 0) + 1; if (this.pruefung || this.bildNr % STUFEN[this.stufe].takt === 0) r.shadowMap.needsUpdate = true;
-    W.wasser.spiegeln(r, this.szene, k, this.kam); r.render(this.szene, k);
+    // Gezeichnet wird relativ zum wandernden Nullpunkt, gerechnet in echten Metern
+    const echt = (this.echt ??= new THREE.Vector3()).copy(k.position); k.position.x -= U.x; k.position.z -= U.z; k.updateMatrixWorld(); this.himmel.netz.position.copy(k.position);
+    W.wasser.spiegeln(r, this.szene, k, this.kam, echt); r.render(this.szene, k); k.position.copy(echt); k.updateMatrixWorld();
     this.info = { aufrufe: r.info.render.calls, dreiecke: r.info.render.triangles };
   }
   kameraStellen(dt) {
@@ -137,7 +143,7 @@ class Spiel {
     this.auge.position.set(k.x + Math.sin(k.dreh) * c, k.y + Math.sin(k.neig) * k.weit, k.z + Math.cos(k.dreh) * c);
     this.auge.position.y = Math.max(this.auge.position.y, W.oben(this.auge.position.x, this.auge.position.z) + 2.5); this.auge.lookAt(k.x, k.y, k.z);
     // Von weit oben ist die Sicht klarer und reicht weiter
-    uni.dunst.value = 0.00095 / (1 + Math.max(0, k.weit - 200) / 900); W.haeuser.weite = STUFEN[this.stufe].orte + Math.max(0, k.weit - 300) * 0.6; W.sichtweite = 2300 + klemme((k.weit - 200) * 1.3, 0, 1400);
+    uni.dunst.value = 0.0006 / (1 + Math.max(0, k.weit - 200) / 1200); W.haeuser.weite = STUFEN[this.stufe].orte + Math.max(0, k.weit - 300) * 1.25; W.sichtweite = 4200 + klemme((k.weit - 200) * 1.5, 0, 2000); this.gleisbild.sicht = 2400 + k.weit;
     // Bei offener Tafel rückt der Blickpunkt in den freien Teil des Bildes.
     const hoch = innerHeight > innerWidth, auf = !$('blatt').hidden, ziel = auf && hoch ? $('blatt').offsetHeight * 0.5 : 0, quer = auf && !hoch ? -$('blatt').offsetWidth * 0.5 : 0;
     this.versatz = misch(this.versatz ?? 0, ziel, Math.min(1, dt * 6)); this.versatzX = misch(this.versatzX ?? 0, quer, Math.min(1, dt * 6));
@@ -147,34 +153,36 @@ class Spiel {
     if (Math.abs(this.auge.near - nah) > nah * 0.1 || this.auge.fov !== fov) { this.auge.near = nah; this.auge.fov = fov; this.auge.updateProjectionMatrix(); }
     this.himmel.licht.shadow.camera.far = weit; W.natur.schattenWeite = weit + 20;
     { const s = this.himmel.licht.shadow, l = this.himmel.licht.position; W.natur.nahKamera = s.getCamera(0); W.natur.schattenNah = ((nah + weit) / 2 + Math.sqrt(nah * weit)) / 2 * 1.35 + 14 * Math.hypot(l.x, l.z) / Math.max(0.12, l.y); }
-    this.himmel.netz.position.copy(this.auge.position);
   }
 
   // ---------- Strecke abfliegen ----------
   /** Fliegt eine Strecke mit dem Tempo ab, das dort in Wirklichkeit erlaubt ist. */
-  abfliegen(weg, ziel) {
-    const L = this.strecken.linie(weg); this.schliessen(); this.karte.zu(); const p = L[0], q = L[Math.min(8, L.length - 1)]; this.springen(p.x, p.z, 95);
+  abfliegen(von, ziel, spur) {
+    const weg = this.gleise.weg(von, ziel, spur)?.weg;
+    if (!weg || weg.length < 1) return this.melden('Dorthin führt von hier kein Gleis'); const L = this.gleise.linie(weg, von, ziel); if (L.length < 3) return this.melden('Das ist zu nah'); this.schliessen(); this.karte.zu(); const p = L[0], q = L[Math.min(8, L.length - 1)]; this.springen(p.x, p.z, 95);
     Object.assign(this.kam, { neig: 0.36, dreh: Math.atan2(p.x - q.x, p.z - q.z), y: p.y }); this.flug = { L, s: 0, i: 0, v: 0, ziel }; $('flug').hidden = false; document.body.classList.add('fliegt'); this.vollLaden();
   }
+  /** Punkt ein Stück voraus auf dem Fahrweg. */
+  voraus(L, i, weit) { const s = L[i].s + weit; while (i < L.length - 1 && L[i].s < s) i++; return L[i]; }
   flugEnde() { if (!this.flug) return; this.flug = null; this.kam.off = 0; $('flug').hidden = true; document.body.classList.remove('fliegt'); }
   fliegen(dt) {
     const f = this.flug; if (!f) return; const L = f.L, G = L.at(-1).s, d = dt * this.zeit; if (!d) return;
     while (f.i < L.length - 2 && L[f.i + 1].s < f.s) f.i++;
-    const e = L[Math.min(L.length - 1, f.i + 1)].e; f.v = klemme(f.v + d * 6, 0, Math.min(e.tempo / 3.6, Math.sqrt(2 * 5 * Math.max(0.3, G - f.s)))); f.s = Math.min(G, f.s + f.v * d);
+    const e = L[Math.min(L.length - 1, f.i + 1)].e; f.v = klemme(f.v + d * 0.9, 0, Math.min((e.v || (e.kl < 2 ? (e.spur < 1.3 ? 25 : 60) : 40)) / 3.6, Math.sqrt(2 * 0.7 * Math.max(0.3, G - f.s)))); f.s = Math.min(G, f.s + f.v * d);
     while (f.i < L.length - 2 && L[f.i + 1].s < f.s) f.i++;
-    const a = L[f.i], b = L[f.i + 1], t = klemme((f.s - a.s) / (b.s - a.s || 1), 0, 1), k = this.kam, vor = L[Math.min(L.length - 1, f.i + 10)], w = Math.atan2(a.x - vor.x, a.z - vor.z) + k.off; let dw = (w - k.dreh) % (Math.PI * 2); if (dw > Math.PI) dw -= Math.PI * 2; if (dw < -Math.PI) dw += Math.PI * 2;
+    const a = L[f.i], b = L[f.i + 1], t = klemme((f.s - a.s) / (b.s - a.s || 1), 0, 1), k = this.kam, vor = this.voraus(L, f.i, 45), w = Math.atan2(a.x - vor.x, a.z - vor.z) + k.off; let dw = (w - k.dreh) % (Math.PI * 2); if (dw > Math.PI) dw -= Math.PI * 2; if (dw < -Math.PI) dw += Math.PI * 2;
     k.x = misch(a.x, b.x, t); k.z = misch(a.z, b.z, t); k.y = misch(k.y, Math.max(misch(a.y, b.y, t), this.welt.oben(k.x, k.z)) + 1.5, Math.min(1, d * 3)); k.dreh += dw * Math.min(1, d * 1.3);
-    const meter = (G - f.s) * 10, text = `${Math.round(f.v * 3.6)} km/h, noch ${km(meter)}`; if ($('f-text').textContent !== text) $('f-text').textContent = text; $('f-ziel').textContent = f.ziel.name;
+    const meter = G - f.s, text = `${Math.round(f.v * 3.6)} km/h, noch ${km(meter)}`; if ($('f-text').textContent !== text) $('f-text').textContent = text; $('f-ziel').textContent = f.ziel.name;
     if (f.s >= G - 0.05) { const z = f.ziel; this.flugEnde(); this.melden(`${z.name} erreicht`); this.zeigeHalt(z); }
   }
 
   // ---------- Anzeige über dem Bild ----------
   aufSchirm(x, y, z) { const v = (this.sv ??= new THREE.Vector3()).set(x, y, z).project(this.auge); return { x: (v.x + 1) / 2 * innerWidth, y: (1 - v.y) / 2 * innerHeight, da: v.z < 1 && Math.abs(v.x) < 1.15 && Math.abs(v.y) < 1.1 }; }
   ueberlagern() {
-    const A = this.auge.position, l = []; if (this.laeuft) for (const n of this.strecken.halte) { const d = Math.hypot(n.x - A.x, n.y - A.y, n.z - A.z); if (d < 1500) { const p = this.aufSchirm(n.x, n.y + 11, n.z); if (p.da && p.y > 70) l.push([d * (1 + n.wert * 0.06), n, p, d]); } }
+    const A = this.auge.position, l = []; if (this.laeuft) for (const n of this.strecken.halte) { const d = Math.hypot(n.x - A.x, n.y - A.y, n.z - A.z); if (d < 6000) { const p = this.aufSchirm(n.x, n.y + 16, n.z); if (p.da && p.y > 70) l.push([d * (1 + n.wert * 0.12), n, p, d]); } }
     l.sort((a, b) => a[0] - b[0]); const belegt = []; let i = 0;
     for (const [, n, p, d] of l) {
-      const klein = d > 380, b = n.name.length * (klein ? 3.6 : 4.4) + 12, h = klein ? 12 : 19, r = [p.x - b, p.y - h, p.x + b, p.y + h]; if (belegt.some(q => q[0] < r[2] && q[2] > r[0] && q[1] < r[3] && q[3] > r[1])) continue; belegt.push(r);
+      const klein = d > 700, b = n.name.length * (klein ? 3.6 : 4.4) + 12, h = klein ? 12 : 19, r = [p.x - b, p.y - h, p.x + b, p.y + h]; if (belegt.some(q => q[0] < r[2] && q[2] > r[0] && q[1] < r[3] && q[3] > r[1])) continue; belegt.push(r);
       let k = this.schildKn[i]; if (!k) { k = document.createElement('button'); k.className = 'schild'; k.innerHTML = '<b></b>'; k.onclick = () => this.zeigeHalt(k.n); $('schilder').append(k); this.schildKn.push(k); } i++;
       if (k.n !== n) { k.n = n; k.firstChild.textContent = n.name; } if (k.klein !== klein) { k.klein = klein; k.classList.toggle('fern', klein); } k.style.display = ''; k.style.transform = `translate(${p.x.toFixed(1)}px,${p.y.toFixed(1)}px) translate(-50%,-50%)`; if (i >= 14) break;
     }
@@ -203,42 +211,42 @@ class Spiel {
     document.addEventListener('gesturestart', e => e.preventDefault()); addEventListener('pointerdown', () => ton.start(), { capture: true });
   }
   proPixel() { return 2 * this.kam.weit * Math.tan(this.auge.fov * Math.PI / 360) / innerHeight; }
-  schieben(dx, dy) { const k = this.kam, m = this.proPixel(), s = Math.sin(k.dreh), c = Math.cos(k.dreh), v = dy * m / Math.max(0.35, Math.sin(k.neig)); k.x = klemme(k.x - c * dx * m - s * v, -11600, 12000); k.z = klemme(k.z + s * dx * m - c * v, -8300, 8800); }
-  tippen(p) { if (!this.laeuft) return; const e = p && !this.flug && this.strecken.bei(p.x, p.z, klemme(this.proPixel() * 22, 5, 60)); if (e) { ton.klick(); this.zeigeAbschnitt(e); } else this.schliessen(); }
+  schieben(dx, dy) { const k = this.kam, m = this.proPixel(), s = Math.sin(k.dreh), c = Math.cos(k.dreh), v = dy * m / Math.max(0.35, Math.sin(k.neig)); k.x = klemme(k.x - c * dx * m - s * v, -116000, 120000); k.z = klemme(k.z + s * dx * m - c * v, -83000, 88000); }
+  tippen(p) { if (!this.laeuft) return; const e = p && !this.flug && this.gleise.nah(p.x, p.z, klemme(this.proPixel() * 18, 5, 60)) && this.strecken.bei(p.x, p.z, 260); if (e) { ton.klick(); this.zeigeAbschnitt(e); } else this.schliessen(); }
 
   // ---------- Tafeln ----------
   zeigen(art, html) { this.blatt = art; const b = $('blatt'); b.innerHTML = html; b.hidden = false; b.scrollTop = 0; document.body.classList.add('blatt'); }
   schliessen() { this.blatt = null; this.markiert = null; $('blatt').hidden = true; document.body.classList.remove('blatt'); }
   kopfzeile(t, u) { return `<header><div><h2>${sauber(t)}</h2><p>${sauber(u)}</p></div><button class="rund" data-t="zu" aria-label="Schließen">${icon('zu')}</button></header>`; }
   zeigeHalt(n) {
-    ton.klick(); this.markiert = n; const l = this.ziele = this.strecken.nachbarn(n), hier = this.karte.offen, e = this.strecken.kanten[n.arme[0][0]], strecken = [...new Set(n.arme.map(([k]) => this.strecken.kanten[k]).map(k => k.nr).filter(Boolean))];
-    const art = (n.bf ? 'Bahnhof' : 'Haltepunkt') + (n.schmal ? ' an der Schmalspurbahn' : '') + `, ${Math.round(this.welt.erde.raster(n.x, n.z) * HOEHENMETER)} m über dem Meer`;
+    ton.klick(); this.markiert = n; const l = this.ziele = this.strecken.nachbarn(n).filter(q => this.gleise.weg(n, q.n, q.schmal ? 0.75 : 1.435)), hier = this.karte.offen, e = this.strecken.kanten[n.arme[0][0]], strecken = [...new Set(n.arme.map(([k]) => this.strecken.kanten[k]).map(k => k.nr).filter(Boolean))];
+    const art = (n.bf ? 'Bahnhof' : 'Haltepunkt') + (n.schmal === 1 ? ' an der Schmalspurbahn' : n.schmal ? ' mit Schmalspurbahn' : '') + `, ${Math.round(this.welt.erde.raster(n.x, n.z))} m über dem Meer`;
     this.zeigen('halt', this.kopfzeile(n.name, art) + `<div class="reihe">${this.waehlt ? '<button class="gross" data-t="hier">Hier starten</button>' : hier ? `<button class="gross" data-t="ansehen">In 3D ansehen</button>` : `<button data-t="aufkarte">${icon('karte')}Auf der Karte</button>`}</div>
-      ${this.waehlt ? '' : `<h3>Strecke abfliegen nach</h3><div class="halte">${l.map((q, i) => `<button data-t="fliegen" data-w="${i}">${icon('pfeil')}<span>${sauber(q.n.name)}<small>${km(q.meter)}</small></span></button>`).join('')}</div><div class="reihe"><button data-t="weiter">${icon('suche')}Anderes Ziel suchen</button></div>`}
-      <p class="hin">${strecken.length ? `Strecke ${strecken.join(', ')}. ` : ''}${e.schmal ? '750 mm Spurweite.' : 'Normalspur.'}</p>`);
+      ${this.waehlt ? '' : `<h3>Strecke abfliegen nach</h3><div class="halte">${l.map((q, i) => `<button data-t="fliegen" data-w="${i}">${icon('pfeil')}<span>${sauber(q.n.name)}<small>${km(q.meter)}${n.schmal === 2 && q.schmal ? ', Schmalspur' : ''}</small></span></button>`).join('')}</div><div class="reihe"><button data-t="weiter">${icon('suche')}Anderes Ziel suchen</button></div>`}
+      <p class="hin">${strecken.length ? `Strecke ${strecken.join(', ')}. ` : ''}${n.schmal === 2 ? 'Normalspur und 750 mm.' : e.schmal ? '750 mm Spurweite.' : 'Normalspur.'}</p>`);
   }
   zeigeAbschnitt(e) {
-    ton.klick(); this.markiert = e; const [a, b] = this.strecken.enden(e), S = this.strecken, w = a && b && a !== b ? S.weg(a, b) : null; this.abschnitt = w && { ...w, ziel: b }; const lang = l => l.reduce((s, [x, y]) => s + y - x, 0);
+    ton.klick(); this.markiert = e; const E = this.strecken.enden(e), [a, b] = E, S = this.strecken, w = a && b && a !== b ? S.weg(a, b) : null; this.abschnitt = w && { von: a, ziel: b }; const lang = l => l.reduce((s, [x, y]) => s + y - x, 0);
     const zeile = (n, v) => `<div><span>${n}</span><b>${sauber(v)}</b></div>`;
-    this.zeigen('abschnitt', this.kopfzeile(a && b ? `${a.name} – ${b.name}` : a?.name ?? b?.name ?? 'Strecke', (e.nr ? `Strecke ${e.nr}` : e.schmal ? 'Schmalspurbahn' : 'Strecke') + (e.name ? `, ${e.name}` : '')) + `<div class="messwerte">${zeile('Länge', km(e.meter))}${zeile('Gleise', e.gleise > 1 ? 'zweigleisig' : 'eingleisig')}${zeile('Oberleitung', e.draht ? 'ja' : 'nein')}${zeile('Höchsttempo', e.tempo + ' km/h')}${e.bruecken.length ? zeile('Brücken', `${e.bruecken.length}, längste ${Math.round(Math.max(...e.bruecken.map(([x, y]) => y - x)) / 10) * 10} m`) : ''}${e.tunnel.length ? zeile('Tunnel', Math.round(lang(e.tunnel) / 10) * 10 + ' m') : ''}</div>
+    this.zeigen('abschnitt', this.kopfzeile(a && b ? `${a.name} – ${b.name}` : a?.name ?? b?.name ?? 'Strecke', (e.nr ? `Strecke ${e.nr}` : e.schmal ? 'Schmalspurbahn' : 'Strecke') + (e.name ? `, ${e.name}` : '')) + `<div class="messwerte">${zeile('Länge', km(E.meter))}${zeile('Gleise', e.gleise > 1 ? 'zweigleisig' : 'eingleisig')}${zeile('Oberleitung', e.draht ? 'ja' : 'nein')}${zeile('Höchsttempo', e.tempo + ' km/h')}${e.bruecken.length ? zeile('Brücken', `${e.bruecken.length}, längste ${Math.round(Math.max(...e.bruecken.map(([x, y]) => y - x)) / 10) * 10} m`) : ''}${e.tunnel.length ? zeile('Tunnel', Math.round(lang(e.tunnel) / 10) * 10 + ' m') : ''}</div>
       ${this.waehlt ? '' : `<div class="reihe">${this.karte.offen ? '<button class="gross" data-t="ansehen">In 3D ansehen</button>' : w ? `<button data-t="abschnittFliegen">${icon('pfeil')}Abfliegen</button><button data-t="aufkarte">${icon('karte')}Auf der Karte</button>` : `<button data-t="aufkarte">${icon('karte')}Auf der Karte</button>`}</div>`}`);
   }
   zeigeStelle(x, z) {
-    if (this.waehlt) return this.schliessen(); const E = this.welt.erde, o = this.land.orte.reduce((a, q) => { const d = Math.hypot(q.x - x, q.z - z); return d < a[0] ? [d, q] : a; }, [1e9, null])[1]; if (!o) return; this.markiert = null; this.stelle = { x: klemme(x, -11600, 12000), z: klemme(z, -8300, 8800) };
-    this.zeigen('stelle', this.kopfzeile('Bei ' + o.name, `${Math.round(E.raster(x, z) * HOEHENMETER)} m über dem Meer`) + '<div class="reihe"><button class="gross" data-t="ansehen">In 3D ansehen</button></div>');
+    if (this.waehlt) return this.schliessen(); const E = this.welt.erde, o = this.land.orte.reduce((a, q) => { const d = Math.hypot(q.x - x, q.z - z); return d < a[0] ? [d, q] : a; }, [1e9, null])[1]; if (!o) return; this.markiert = null; this.stelle = { x: klemme(x, -116000, 120000), z: klemme(z, -83000, 88000) };
+    this.zeigen('stelle', this.kopfzeile('Bei ' + o.name, `${Math.round(E.raster(x, z))} m über dem Meer`) + '<div class="reihe"><button class="gross" data-t="ansehen">In 3D ansehen</button></div>');
   }
   zeigeSuche(von = null) {
     ton.klick(); this.sucheVon = von;
     this.zeigen('suche', this.kopfzeile(von ? `Von ${von.name} nach` : 'Bahnhof suchen', `${this.strecken.halte.length} Bahnhöfe und Haltepunkte`) + `<label class="feld"><input id="s-text" type="search" placeholder="Name eintippen" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="search" aria-label="Name des Bahnhofs"></label><div class="halte" id="s-liste"></div>`);
-    const t = $('s-text'), neu = () => { const q = einfach(t.value.trim()), l = this.strecken.halte.filter(n => n !== von && (!q || einfach(n.name).includes(q))).sort((a, b) => (q ? (einfach(b.name).startsWith(q) - einfach(a.name).startsWith(q)) * 100 : 0) + a.wert - b.wert || a.name.localeCompare(b.name, 'de')).slice(0, 14); this.treffer = l; $('s-liste').innerHTML = l.map((n, i) => `<button data-t="treffer" data-w="${i}"><span>${sauber(n.name)}${n.schmal ? '<small>Schmalspur</small>' : ''}</span></button>`).join('') || '<p class="hin">Nichts gefunden</p>'; };
+    const t = $('s-text'), neu = () => { const q = einfach(t.value.trim()), l = this.strecken.halte.filter(n => n !== von && (!q || einfach(n.name).includes(q))).sort((a, b) => (q ? (einfach(b.name).startsWith(q) - einfach(a.name).startsWith(q)) * 100 : 0) + a.wert - b.wert || a.name.localeCompare(b.name, 'de')).slice(0, 14); this.treffer = l; $('s-liste').innerHTML = l.map((n, i) => `<button data-t="treffer" data-w="${i}"><span>${sauber(n.name)}${n.schmal === 1 ? '<small>Schmalspur</small>' : ''}</span></button>`).join('') || '<p class="hin">Nichts gefunden</p>'; };
     t.oninput = neu; t.onkeydown = e => { if (e.key === 'Enter') t.blur(); }; neu();
   }
   zeigeMenue() { this.menueBlatt(); }
   menueBlatt() {
     this.zeigen('menue', this.kopfzeile('Menü', 'Das Spiel speichert von selbst') + `<h3>Grafik</h3><div class="wahl drei">${REIHE.map(n => `<button data-t="grafik" data-w="${n}" aria-pressed="${n === this.stufe}">${STUFEN[n].name}</button>`).join('')}</div><div class="reihe"><button data-t="fps" aria-pressed="${this.zeigeFps}">Bildrate einblenden</button><button data-t="tag" aria-pressed="${!!this.immerTag}">Immer Tag</button><button data-t="leistung">Leistungstest</button></div>
-      <h3>So geht es</h3><ol class="hilfe"><li><b>Umsehen:</b> Mit einem Finger schieben, mit zwei Fingern zoomen, drehen und kippen.</li><li><b>Karte:</b> Bahnhof oder Strecke antippen, dann „In 3D ansehen“.</li><li><b>Abfliegen:</b> Bahnhof antippen und ein Ziel wählen. Du fliegst so schnell, wie dort Züge fahren dürfen.</li><li><b>Blasse Linien:</b> Das sind die echten Trassen. Bauen und Züge kommen als Nächstes.</li></ol>
-      <h3>Maßstab</h3><p class="hin">Strecken sind auf ein Zehntel verkürzt, angezeigt werden echte Kilometer.</p>
-      <h3>Kartendaten</h3><p class="hin">© OpenStreetMap-Mitwirkende, Lizenz ODbL 1.0 (openstreetmap.org/copyright), Stand ${sauber(String(this.land.stand).slice(0, 10).split('-').reverse().join('.'))}. Höhen: Copernicus DEM GLO-30, © DLR e.V. 2010-2014 und © Airbus Defence and Space GmbH 2014-2018, bereitgestellt im Rahmen von COPERNICUS durch die Europäische Union und die ESA. Die Linien sind geglättet und vereinfacht.</p>
+      <h3>So geht es</h3><ol class="hilfe"><li><b>Umsehen:</b> Mit einem Finger schieben, mit zwei Fingern zoomen, drehen und kippen.</li><li><b>Karte:</b> Bahnhof oder Strecke antippen, dann „In 3D ansehen“.</li><li><b>Abfliegen:</b> Bahnhof antippen und ein Ziel wählen. Du fliegst so schnell, wie dort Züge fahren dürfen.</li><li><b>Zeitraffer:</b> Der Knopf oben rechts beschleunigt bis 20×.</li><li><b>Gleisplan:</b> Zoome auf der Karte weit hinein, dann siehst du jedes einzelne Gleis.</li></ol>
+      <h3>Maßstab</h3><p class="hin">Alles ist im Maßstab 1:1. Fahrzeiten sind so lang wie in echt, dafür gibt es den Zeitraffer.</p>
+      <h3>Kartendaten</h3><p class="hin">© OpenStreetMap-Mitwirkende, Lizenz ODbL 1.0 (openstreetmap.org/copyright), Stand ${sauber(String(this.land.stand).slice(0, 10).split('-').reverse().join('.'))}. Höhen: Copernicus DEM GLO-30, © DLR e.V. 2010-2014 und © Airbus Defence and Space GmbH 2014-2018, bereitgestellt im Rahmen von COPERNICUS durch die Europäische Union und die ESA. </p>
       <div class="reihe"><button data-t="titel">Zum Titelbild</button></div>`);
   }
   startWaehlen() { this.waehlt = true; document.body.classList.add('waehlt'); this.karte.auf(); }
@@ -249,7 +257,7 @@ class Spiel {
     $('k-ganz').onclick = () => { ton.klick(); this.karte.auf(); };
     $('k-suche').onclick = () => this.zeigeSuche();
     document.querySelectorAll('#modi button').forEach(b => { b.onclick = () => { ton.klick(); if (b.dataset.m === 'karte') { this.schliessen(); this.karte.auf({ x: this.kam.x, z: this.kam.z }); } else if (b.dataset.m === 'suche') this.zeigeSuche(); else this.zeigeMenue(); }; });
-    $('tempo').onclick = () => { this.zeit = { 1: 2, 2: 4, 4: 8, 8: 1 }[this.zeit]; $('tempo').textContent = this.zeit + '×'; };
+    $('tempo').onclick = () => { this.zeit = TEMPO[(TEMPO.indexOf(this.zeit) + 1) % TEMPO.length]; $('tempo').textContent = this.zeit + '×'; };
     $('laut').onclick = () => { ton.schalten(!ton.an); $('laut').innerHTML = icon(ton.an ? 'laut' : 'stumm'); $('laut').setAttribute('aria-label', ton.an ? 'Ton aus' : 'Ton an'); };
     $('f-ende').onclick = () => { ton.klick(); this.flugEnde(); };
     $('blatt').addEventListener('click', ev => {
@@ -262,12 +270,12 @@ class Spiel {
         fps: () => { this.zeigeFps = !this.zeigeFps; $('fps').hidden = !this.zeigeFps; this.menueBlatt(); this.sichern(); },
         titel: () => { this.sichern(); this.schliessen(); this.flugEnde(); this.laeuft = false; document.body.classList.remove('laeuft'); $('weiter').hidden = false; },
         hier: () => { this.start = m; hin(m.x, m.z, 170); this.starten(); this.melden(`Willkommen in ${m.name}`); },
-        ansehen: () => { if (m?.P) { const i = (m.P.length / 6 | 0) * 3; hin(m.P[i], m.P[i + 2], 170); } else if (m) hin(m.x, m.z, 170); else hin(this.stelle.x, this.stelle.z, 260); },
-        aufkarte: () => { const p = m.P ? { x: m.P[(m.P.length / 6 | 0) * 3], z: m.P[(m.P.length / 6 | 0) * 3 + 2] } : m; this.karte.auf({ x: p.x, z: p.z, m: 0.16 }); if (m.P) this.zeigeAbschnitt(m); else this.zeigeHalt(m); },
-        fliegen: () => { const q = this.ziele[+w]; this.abfliegen(q.weg, q.n); },
-        abschnittFliegen: () => this.abfliegen(this.abschnitt.weg, this.abschnitt.ziel),
+        ansehen: () => { if (m?.P) { const p = this.strecken.mitte(m); hin(p.x, p.z, 170); } else if (m) hin(m.x, m.z, 170); else hin(this.stelle.x, this.stelle.z, 260); },
+        aufkarte: () => { const p = m.P ? this.strecken.mitte(m) : m; this.karte.auf({ x: p.x, z: p.z, m: m.P ? 0.016 : 0.2 }); if (m.P) this.zeigeAbschnitt(m); else this.zeigeHalt(m); },
+        fliegen: () => { const q = this.ziele[+w]; this.abfliegen(m, q.n, q.schmal ? 0.75 : 1.435); },
+        abschnittFliegen: () => this.abfliegen(this.abschnitt.von, this.abschnitt.ziel, m.schmal ? 0.75 : 1.435),
         weiter: () => this.zeigeSuche(m),
-        treffer: () => { const n = this.treffer[+w], v = this.sucheVon; $('s-text')?.blur(); if (v) { const r = this.strecken.weg(v, n); if (!r) return this.melden('Dorthin führt von hier kein Gleis'); return this.abfliegen(r.weg, n); } if (this.karte.offen) this.karte.auf({ x: n.x, z: n.z, m: 0.16 }); else { this.springen(n.x, n.z, 170); this.vollLaden(); } this.zeigeHalt(n); },
+        treffer: () => { const n = this.treffer[+w], v = this.sucheVon; $('s-text')?.blur(); if (v) { const r = this.strecken.weg(v, n); if (!r) return this.melden('Dorthin führt von hier kein Gleis'); return this.abfliegen(v, n, r.schmal ? 0.75 : 1.435); } if (this.karte.offen) this.karte.auf({ x: n.x, z: n.z, m: 0.05 }); else { this.springen(n.x, n.z, 170); this.vollLaden(); } this.zeigeHalt(n); },
       })[k.dataset.t]?.();
     });
   }

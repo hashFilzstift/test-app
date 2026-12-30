@@ -3,8 +3,9 @@
 import * as THREE from 'three';
 import { Reflector } from 'three/addons/objects/Reflector.js';
 import { LUFT, uni, ART, vertreter } from './stoffe.js';
+import { U } from './ursprung.js';
 
-const RASTER = 1200, WEIT = 2600;
+const RASTER = 1600, WEIT = 4400;
 export class Wasser {
   constructor(gruppe, welt) {
     const N = this.N = 241; this.mitte = new THREE.Vector2(1e9, 0); this.schmutz = true;
@@ -12,8 +13,8 @@ export class Wasser {
     const tiefe = this.tiefe = new THREE.DataTexture(new Float32Array(N * N), N, N, THREE.RedFormat, THREE.FloatType);
     const shader = {
       name: 'Wasser',
-      uniforms: { color: { value: null }, tDiffuse: { value: null }, textureMatrix: { value: null }, tTiefe: { value: null }, spiegel: { value: 1 }, mitte: { value: this.mitte }, ebene: { value: 0 } },
-      vertexShader: 'uniform mat4 textureMatrix; varying vec4 vUv4; varying vec3 vWelt; void main() { vec4 w = vec4(position, 1.0); vWelt = w.xyz; vUv4 = textureMatrix * w; float d = distance(position, cameraPosition); w.y += max(0.0, d - 220.0) * 0.0035; gl_Position = projectionMatrix * viewMatrix * w; }', // weit weg etwas angehoben, weil das Gelände dort gröber ist
+      uniforms: { color: { value: null }, tDiffuse: { value: null }, textureMatrix: { value: null }, tTiefe: { value: null }, spiegel: { value: 1 }, mitte: { value: this.fenster = new THREE.Vector2() }, ebene: { value: 0 } },
+      vertexShader: 'uniform mat4 textureMatrix; varying vec4 vUv4; varying vec3 vWelt; void main() { vec4 w = modelMatrix * vec4(position, 1.0); vWelt = w.xyz; vUv4 = textureMatrix * w; float d = distance(w.xyz, cameraPosition); w.y += max(0.0, d - 250.0) * 0.003; gl_Position = projectionMatrix * viewMatrix * w; }', // weit weg etwas angehoben, weil das Gelände dort gröber ist
       fragmentShader: /* glsl */`
 precision highp sampler2DArray;
 uniform sampler2D tDiffuse, tTiefe; uniform sampler2DArray tNorm; uniform float zeit, spiegel, ebene; uniform vec2 mitte; uniform vec3 licht, lichtFarbe; uniform float lichtStark; varying vec4 vUv4; varying vec3 vWelt;
@@ -47,7 +48,7 @@ void main() {
 }`,
     };
     this.netz = new Reflector(new THREE.PlaneGeometry(1, 1), { shader, textureWidth: 512, textureHeight: 512, clipBias: 0.02, multisample: 0 }); // nur die Spiegelebene, selbst nie im Bild
-    const m = this.stoff = this.netz.material; Object.assign(m.uniforms, uni); m.uniforms.tTiefe.value = tiefe; m.uniforms.mitte.value = this.mitte; m.transparent = true; m.side = THREE.DoubleSide;
+    const m = this.stoff = this.netz.material; Object.assign(m.uniforms, uni); m.uniforms.tTiefe.value = tiefe; m.uniforms.mitte.value = this.fenster; m.transparent = true; m.side = THREE.DoubleSide;
     this.netz.rotation.x = -Math.PI / 2; this.spiegelbild = this.netz.onBeforeRender; this.an = true;
     this.gruppe = new THREE.Group(); gruppe.add(this.gruppe); this.teile = new Map(); this.sammeln();
   }
@@ -60,31 +61,33 @@ void main() {
   bauen(t) {
     const p = [], I = [];
     for (const [f, von, bis] of t.fluesse) {
-      const P = f.P, h = f.breit / 2 + 2.2, o = p.length / 3;
-      for (let i = von; i <= bis; i++) { const a = P[Math.max(0, i - 1)], b = P[Math.min(P.length - 1, i + 1)], l = Math.hypot(b.x - a.x, b.z - a.z) || 1, nx = -(b.z - a.z) / l * h, nz = (b.x - a.x) / l * h, q = P[i]; p.push(q.x + nx, q.y, q.z + nz, q.x - nx, q.y, q.z - nz); if (i < bis) { const k = o + (i - von) * 2; I.push(k, k + 1, k + 2, k + 2, k + 1, k + 3); } }
+      const P = f.P, o = p.length / 3;
+      for (let i = von; i <= bis; i++) { const a = P[Math.max(0, i - 1)], b = P[Math.min(P.length - 1, i + 1)], l = Math.hypot(b.x - a.x, b.z - a.z) || 1, q = P[i], h = q.h + 2.2, nx = -(b.z - a.z) / l * h, nz = (b.x - a.x) / l * h; p.push(q.x + nx - t.x, q.y, q.z + nz - t.z, q.x - nx - t.x, q.y, q.z - nz - t.z); if (i < bis) { const k = o + (i - von) * 2; I.push(k, k + 1, k + 2, k + 2, k + 1, k + 3); } }
     }
     for (const s of t.seen) {
       const R = [s.P, ...s.loecher].map((P, nr) => { let F = 0; P.forEach((a, i) => { const b = P[(i + 1) % P.length]; F += a.x * b.z - b.x * a.z; }); const v = (F > 0 ? 1 : -1) * 2.2; return P.map((q, i) => { const a = P[(i + P.length - 1) % P.length], b = P[(i + 1) % P.length], l = Math.hypot(b.x - a.x, b.z - a.z) || 1; return new THREE.Vector2(q.x + (b.z - a.z) / l * v * (nr ? -1 : 1), q.z - (b.x - a.x) / l * v * (nr ? -1 : 1)); }); });
-      const o = p.length / 3; for (const r of R) for (const q of r) p.push(q.x, s.y, q.y);
+      const o = p.length / 3; for (const r of R) for (const q of r) p.push(q.x - t.x, s.y, q.y - t.z);
       for (const d of THREE.ShapeUtils.triangulateShape(R[0], R.slice(1))) I.push(o + d[0], o + d[1], o + d[2]);
     }
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.setIndex(I); g.computeBoundingSphere();
-    t.netz = new THREE.Mesh(g, this.stoff); t.netz.renderOrder = 2; t.netz.matrixAutoUpdate = false; this.gruppe.add(t.netz);
+    t.netz = new THREE.Mesh(g, this.stoff); t.netz.renderOrder = 2; t.netz.matrixAutoUpdate = false; this.stellen(t); this.gruppe.add(t.netz);
   }
+  stellen(t) { if (t.netz) { t.netz.matrix.makeTranslation(t.x - U.x, 0, t.z - U.z); t.netz.updateMatrixWorld(true); } }
+  verschieben() { for (const t of this.teile.values()) this.stellen(t); this.fenster.set(this.mitte.x - U.x, this.mitte.y - U.z); }
   /** Wählt die sichtbaren Wasserflächen, schiebt das Fenster mit den Wassertiefen mit und zeichnet das Spiegelbild. */
   aktuell(kamera, blick, sicht, voll = false) {
     const c = kamera.position; let gebaut = voll ? -99 : 0; this.nass = false;
     for (const t of this.teile.values()) {
       const nah = Math.max(Math.abs(t.x - c.x), Math.abs(t.z - c.z)) - RASTER / 2 < WEIT;
       if (nah && !t.netz && gebaut < 1) { this.bauen(t); gebaut++; }
-      if (t.netz) { t.netz.visible = nah; if (nah && !this.nass && sicht.intersectsSphere(t.netz.geometry.boundingSphere)) this.nass = true; if (!nah && Math.hypot(t.x - c.x, t.z - c.z) > WEIT + 2400) { this.gruppe.remove(t.netz); t.netz.geometry.dispose(); t.netz = null; } }
+      if (t.netz) { t.netz.visible = nah; if (nah && !this.nass) { const k = this.kugel ??= new THREE.Sphere(); k.copy(t.netz.geometry.boundingSphere); k.center.x += t.x; k.center.z += t.z; if (sicht.intersectsSphere(k)) this.nass = true; } if (!nah && Math.hypot(t.x - c.x, t.z - c.z) > WEIT + 2400) { this.gruppe.remove(t.netz); t.netz.geometry.dispose(); t.netz = null; } }
     }
     const f = blick.f, h = Math.hypot(f.x, f.z) || 1, v = Math.min(200, 60 + (c.y - this.welt.bodenHoehe) * 0.6), x = c.x + f.x / h * v, z = c.z + f.z / h * v;
     if (!this.schmutz && Math.hypot(x - this.mitte.x, z - this.mitte.y) < 90) return;
     if (this.schmutz && this.uhr && performance.now() - this.uhr < 120) return;
     this.uhr = performance.now(); this.schmutz = false;
     const N = this.N, H = (N - 1) / 2, i0 = Math.round(x / 2.5) - H, j0 = Math.round(z / 2.5) - H, D = this.tiefe.image.data, W = this.welt;
-    this.mitte.set((i0 + H) * 2.5, (j0 + H) * 2.5);
+    this.mitte.set((i0 + H) * 2.5, (j0 + H) * 2.5); this.fenster.set(this.mitte.x - U.x, this.mitte.y - U.z);
     for (let b = Math.floor(j0 / 40); b * 40 < j0 + N; b++) for (let a = Math.floor(i0 / 40); a * 40 < i0 + N; a++) {
       const F = W.feld(a, b).hoehen, von = Math.max(i0, a * 40), bis = Math.min(i0 + N, a * 40 + 40);
       for (let j = Math.max(j0, b * 40); j < Math.min(j0 + N, b * 40 + 40); j++) { const q = (j - b * 40 + 1) * 43 - a * 40 + 1; D.set(F.subarray(q + von, q + bis), (j - j0) * N + von - i0); }
@@ -97,8 +100,8 @@ void main() {
     for (const [mx, mz] of [[ziel.x, ziel.z], [(ziel.x + kamera.x) / 2, (ziel.z + kamera.z) / 2]]) for (const r of [0, 14, 30, 50, 75, 110, 160, 220]) for (let i = 0; i < (r ? 14 : 1); i++) { const y = E.wasserHoehe(mx + Math.cos(i / 14 * 6.283) * r, mz + Math.sin(i / 14 * 6.283) * r); if (y !== null) return this.spiegelY = y; }
     return null;
   }
-  spiegeln(renderer, szene, kamera, ziel) {
-    const u = this.stoff.uniforms, y = this.an && this.nass ? this.ebeneSuchen(ziel, kamera.position) : null; u.spiegel.value = y === null ? 0 : 1;
+  spiegeln(renderer, szene, kamera, ziel, echt) {
+    const u = this.stoff.uniforms, y = this.an && this.nass ? this.ebeneSuchen(ziel, echt) : null; u.spiegel.value = y === null ? 0 : 1;
     if (y === null || kamera.position.y < y + 0.2) { u.spiegel.value = 0; return; }
     const n = this.netz, S = renderer.shadowMap, neu = S.needsUpdate; u.ebene.value = y; n.position.set(kamera.position.x, y, kamera.position.z); n.updateMatrixWorld(); S.needsUpdate = false; this.gruppe.visible = false;
     for (const v of vertreter) v.spiegeln.an(); this.spiegelbild.call(n, renderer, szene, kamera); for (const v of vertreter) v.spiegeln.aus();

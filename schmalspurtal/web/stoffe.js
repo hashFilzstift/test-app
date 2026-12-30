@@ -119,7 +119,7 @@ const feldVon = (n, f) => ({ value: Array.from({ length: n }, f) });
 export const uni = {
   tag: { value: 1 }, nacht: { value: 0 }, abend: { value: 0 }, hell: { value: 1 }, fensterAn: { value: 0.7 }, licht: { value: sonne.clone() }, lichtFarbe: { value: new THREE.Color('#ffe9c8') }, lichtStark: { value: 1 },
   lampen: { value: 0 }, lampeOrt: feldVon(LAMPEN, () => new THREE.Vector4()), lampeRichtung: feldVon(LAMPEN, () => new THREE.Vector4()),
-  mittel: feldVon(LISTE.length, () => new THREE.Vector4(0.5, 0.5, 0.5, 0.5)), feinBis: { value: new THREE.Vector2(260, 380) }, tFarbe: { value: null }, tNorm: { value: null }, zeit: { value: 0 }, sonne: { value: sonne }, dunst: { value: 0.00095 }, waldWeite: { value: 560 }, loch: { value: Array.from({ length: 6 }, () => new THREE.Vector3(1e7, 0, 1e7)) }, lochRichtung: { value: Array.from({ length: 6 }, () => new THREE.Vector2(1, 0)) },
+  mittel: feldVon(LISTE.length, () => new THREE.Vector4(0.5, 0.5, 0.5, 0.5)), feinBis: { value: new THREE.Vector2(260, 380) }, tFarbe: { value: null }, tNorm: { value: null }, zeit: { value: 0 }, sonne: { value: sonne }, dunst: { value: 0.0006 }, waldWeite: { value: 560 }, loch: { value: Array.from({ length: 6 }, () => new THREE.Vector3(1e7, 0, 1e7)) }, lochRichtung: { value: Array.from({ length: 6 }, () => new THREE.Vector2(1, 0)) },
   skala: { value: LISTE.map(l => 1 / l[1]) }, metall: { value: LISTE.map(l => l[2]) }, staerke: { value: LISTE.map(l => l[3]) },
 };
 export const LUFT = /* glsl */`
@@ -228,10 +228,10 @@ void lage(int L, vec2 p, float k, vec2 dx, vec2 dy, inout vec4 f, inout vec4 n) 
   #endif
   float weg = length(vWelt - cameraPosition); fein = 1.0 - smoothstep(feinBis.x, feinBis.y, weg);
   vec2 p = vWelt.xz, dx = dFdx(p), dy = dFdy(p); vec4 f, n, f2, n2; float gross;
-  gross = texture(tNorm, vec3(p / 83.0, ${ART.glatt}.0)).b * 0.6 + texture(tNorm, vec3(p.yx / 31.0, ${ART.erde}.0)).b * 0.4;
+  gross = texture(tNorm, vec3(p * 0.012, ${ART.glatt}.0)).b * 0.6 + texture(tNorm, vec3(p.yx * 0.032, ${ART.erde}.0)).b * 0.4;
   lage(${ART.gras}, p, 0.31, dx, dy, f, n);
   #ifndef GROB
-  { mat2 D = mat2(0.8, 0.6, -0.6, 0.8); lage(${ART.gras}, D * p, 0.083, D * dx, D * dy, f2, n2); f = mix(f, f2, 0.42); n = mix(n, n2, 0.35); }
+  { mat2 D = mat2(0.8, 0.6, -0.6, 0.8); lage(${ART.gras}, D * p, 0.0825, D * dx, D * dy, f2, n2); f = mix(f, f2, 0.42); n = mix(n, n2, 0.35); }
   #endif
   vec3 farbe = diffuseColor.rgb * f.rgb * 2.0 * (0.74 + gross * 0.52); float rau = 0.95, h = n.b; vec2 b = (n.xy * 2.0 - 1.0) * 0.8;
   vec4 g = vGew;

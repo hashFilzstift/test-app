@@ -1,4 +1,4 @@
-"""Macht aus den einzelnen OSM-Gleisen einen Streckengraphen: Mittellinien, Abzweige, Bahnhöfe, Gleiszahl, Draht, Tempo, Brücken und Tunnel."""
+"""Macht aus den einzelnen OSM-Gleisen einen Streckengraphen für Karte und Fahrwege: Mittellinien, Abzweige, Bahnhöfe, Gleiszahl, Draht, Tempo, Brücken und Tunnel. Die Gleise selbst bereitet gleise.py auf."""
 import gzip, json, math, re, sys
 from collections import Counter, defaultdict, deque
 import cv2, numpy as np
@@ -338,35 +338,32 @@ for h in laden('halte'):
     name = re.split(' / ', name)[0] if ' / ' in name or not re.search('[čćěłńřšźžŁó]', name) else re.split(' - ', name)[0]  # sorbischer Name steht dahinter
     halte.append(dict(name=name, p=p, bf=t['railway'] == 'station', kat=kat, hbf='Hbf' in name, ort=t.get('uic_name')))
 flaechen = {i: LineString(e['P']) for i, e in G.e.items()}
-gr = G.grad()
+baeume = {}
+for art_ in ('normal', 'schmal'):
+    m = np.array([auswahl[j]['art'] == art_ for j in wer]); baeume[art_] = (cKDTree(dicht[m]), dicht[m])
+neu = []
 for h in halte:
-    # Der Halt gehört an die Strecke, deren echtes Gleis ihm am nächsten liegt, auch wenn dicht daneben eine andere verläuft
-    ab, q = kd.query(h['p']); echt = auswahl[wer[q]]; pg = dicht[q]
-    c = sorted((L.distance(Point(pg)), i) for i, L in flaechen.items() if G.e[i]['art'] == echt['art'] and L.distance(Point(pg)) < 150) if ab < 330 else []
-    if not c: h['e'] = None; continue
-    i = c[0][1]; n_ = lambda i, k: any(armvon[(k, x)][0] == i for x in range(len(paare[k][0])))
-    # Liegt der Bahnhof genau im Abzweig, kommt er an den Arm mit den meisten Verbindungen
-    for k, (A, pr) in paare.items():
-        if h['bf'] and np.hypot(*(G.n[k] - pg)) < 330 and n_(i, k):
-            z = Counter(x for q in pr for x in q); best = max(range(len(A)), key=lambda x: (z[x], laenge(G.e[armvon[(k, x)][0]]['P']) > 1500)); j = armvon[(k, best)][0]
-            if z[best] > max((z[x] for x in range(len(A)) if armvon[(k, x)][0] == i)): i = j
-            break
-    h['e'] = i; h['s'] = flaechen[i].project(Point(pg)); h['s0'] = h['s']
+    # Der Halt gehört an die Strecke, deren echtes Gleis ihm am nächsten liegt; liegt auch die andere Spurweite daneben, ist er für beide da
+    ab = {a: B.query(h['p']) for a, (B, _) in baeume.items()}; nah = min(ab.values(), key=lambda v: v[0])[0]; h['e'] = None
+    for a, (d, q) in sorted(ab.items(), key=lambda v: v[1][0]):
+        if d > (330 if d == nah else 130): continue
+        pg = baeume[a][1][q]; c = sorted((L.distance(Point(pg)), i) for i, L in flaechen.items() if G.e[i]['art'] == a and L.distance(Point(pg)) < 150)
+        if not c: continue
+        # Umsteigebahnhof nur, wenn dort nicht schon ein eigener Halt der anderen Spurweite eingetragen ist
+        x = h if h['e'] is None else dict(h); x['e'] = c[0][1]; x['s'] = flaechen[c[0][1]].project(Point(pg)); x['art'] = a
+        if x is not h: neu.append(x)
+halte += neu; print('an zwei Spurweiten:', [h['name'] for h in neu])
 for h in halte: h['ab'] = float(kd.query(h['p'])[0])
 fern = sorted([(round(h['ab']), h['name']) for h in halte if h['e'] is not None and h['ab'] > 90], reverse=True); print('weit vom Gleis:', fern)
 print('Bahnhöfe', len(halte), 'ohne Strecke', sum(h['e'] is None for h in halte), [h['name'] for h in halte if h['e'] is None][:40])
 wert = lambda h: (h['hbf'], -(h['kat'] or (6 if h['bf'] else 8)), h['bf'])
 halte = sorted([h for h in halte if h['e'] is not None], key=wert, reverse=True); da = defaultdict(list); weg = []; namen = {}
 for h in halte:
-    e = G.e[h['e']]; L = laenge(e['P']); rand = 650 if h['bf'] else 480; ra = rand if e['a'] in paare else 0; rb = rand if e['b'] in paare else 0  # Platz für Weichen und Bahnsteig
-    if ra + rb > L * 0.8: ra, rb = min(ra, L * 0.4), min(rb, L * 0.4)
-    if ra and not rb: ra = min(ra, L * 0.6)
-    if rb and not ra: rb = min(rb, L * 0.6)
-    h['s'] = min(max(h['s'], ra), L - rb)
+    e = G.e[h['e']]; L = laenge(e['P']); h['s'] = min(max(h['s'], min(30, L * 0.3) if e['a'] in paare else 0), L - (min(30, L * 0.3) if e['b'] in paare else 0))
     if L - h['s'] < 350 and e['b'] not in paare: h['s'] = L
     if h['s'] < 350 and e['a'] not in paare: h['s'] = 0
-    if any(abs(q['s'] - h['s']) < (900 if e['art'] == 'normal' and (h['kat'] or 9) > 4 else 700 if (h['kat'] or 9) > 3 else 520) for q in da[h['e']]) or (h['name'] in namen and np.hypot(*(namen[h['name']] - h['p'])) < 3000 and G.e[h['e']]['art'] == namen.get((h['name'], 1))): weg.append(h['name'] + ' < ' + min((q for q in da[h['e']]), key=lambda q: abs(q['s'] - h['s']), default=h)['name']); continue
-    da[h['e']].append(h); namen[h['name']] = h['p']; namen[(h['name'], 1)] = e['art']
+    if any(abs(q['s'] - h['s']) < 60 for q in da[h['e']]) or (h['name'], e['art']) in namen and np.hypot(*(namen[(h['name'], e['art'])] - h['p'])) < 1500: weg.append(h['name'] + ' < ' + min((q for q in da[h['e']]), key=lambda q: abs(q['s'] - h['s']), default=h)['name']); continue
+    da[h['e']].append(h); namen[(h['name'], e['art'])] = h['p']
 ver = sorted([(round(float(np.hypot(*(punkt(G.e[h['e']]['P'], h['s']) - h['p'])))), h['name']) for l in da.values() for h in l], reverse=True)
 print('Versatz zum echten Ort: Median', ver[len(ver) // 2][0], 'm, über 500 m:', [v for v in ver if v[0] > 500])
 print('übernommen', sum(map(len, da.values())), 'zusammengelegt', len(weg), weg)
@@ -379,7 +376,7 @@ def knoten_neu(k, p):
     return kn[k]
 minR = []
 for i, e in G.e.items():
-    L = laenge(e['P']); S = glatt(e['P'], 170, rmin=370) if e['art'] == 'normal' else glatt(e['P'], 85, rmin=165); ls = laenge(S); f = ls / L
+    L = laenge(e['P']); S = abtasten(e['P'], 25); ls = laenge(S); f = ls / L
     d = np.concatenate([[0], np.cumsum(np.hypot(*np.diff(S, axis=0).T))])
     schnitt = sorted(da[i], key=lambda h: h['s']); pos = [(0, ('n', e['a']), None)] + [(h['s'], ('h', id(h)), h) for h in schnitt] + [(L, ('n', e['b']), None)]
     if schnitt and schnitt[0]['s'] == 0: pos.pop(0)
@@ -403,8 +400,8 @@ while True:
 import networkx as nx
 X = nx.Graph([(k['a'], k['b']) for k in kanten]); gut = set()
 for c in nx.connected_components(X):
-    mind = 2 if any(knoten[x].get('art') == 'schmal' for x in c) else 5  # abgehängte Reststücke der Normalspur sind nicht erreichbar
-    if sum('h' in knoten[x] for x in c) >= mind and sum(k['km'] for k in kanten if k['a'] in c) > 3: gut |= c
+    mind = 2
+    if sum('h' in knoten[x] for x in c) >= mind and sum(k['km'] for k in kanten if k['a'] in c) > 1: gut |= c
     else: print('Insel weg', [knoten[x]['h']['name'] for x in c if 'h' in knoten[x]])
 kanten = [k for k in kanten if k['a'] in gut]; X = X.subgraph(gut)
 print('Netz: Knoten', X.number_of_nodes(), 'Kanten', len(kanten), 'km', round(sum(k['km'] for k in kanten)), 'Teile', [(len(c), next((knoten[x]['h']['name'] for x in c if 'h' in knoten[x]), '')) for c in sorted(nx.connected_components(X), key=len, reverse=True)])
