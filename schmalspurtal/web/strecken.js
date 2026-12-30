@@ -13,6 +13,8 @@ export class Strecken {
       this.knoten[k.a].arme.push([id, 0]); this.knoten[k.b].arme.push([id, 1]); return e;
     });
     for (const [k, l] of N.abzweige) this.knoten[k].paare = l.map(([a, s, b, t]) => [[a, s], [b, t]]); // nur befahrbar, was auch wirklich verbunden ist
+    // Liegt ein großer Bahnhof auf einem kurzen Seitenast neben dem Abzweig, führen von ihm alle Strecken weiter
+    for (const n of this.knoten) if (n.paare && !n.name) for (const [id, s] of n.arme) { const e = this.kanten[id], h = this.knoten[s ? e.a : e.b]; if (e.meter > 300 || !h.name?.includes('Hbf')) continue; for (const [k, q] of n.arme) if (k !== id && this.kanten[k].schmal === e.schmal && !n.paare.some(([A, B]) => A[0] === id && B[0] === k || B[0] === id && A[0] === k)) n.paare.push([[id, s], [k, q]]); }
     this.halte = this.knoten.filter(n => n.name); for (const n of this.halte) n.wert = (n.name.includes('Hbf') ? 0 : n.kat) + (n.sachsen ? 0 : 0.5);
   }
   mitte(e) { return e.P[e.P.length >> 1]; }

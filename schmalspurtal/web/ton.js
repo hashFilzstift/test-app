@@ -1,5 +1,5 @@
 // Alle Geräusche werden im Gerät erzeugt, es gibt keine Tondateien.
-let c = null, laut = null, rausch = null, brumm = null;
+let c = null, laut = null, rausch = null, brumm = null, summ = null;
 export const ton = {
   an: true,
   start() {
@@ -13,6 +13,7 @@ export const ton = {
       const o = c.createOscillator(), f = c.createBiquadFilter(); brumm = c.createGain(); brumm.gain.value = 0;
       o.type = 'sawtooth'; o.frequency.value = 46; f.type = 'lowpass'; f.frequency.value = 190;
       o.connect(f).connect(brumm).connect(laut); o.start(); brumm.osz = o;
+      const w = c.createOscillator(), k = c.createBiquadFilter(); summ = c.createGain(); summ.gain.value = 0; w.type = 'triangle'; w.frequency.value = 160; k.type = 'lowpass'; k.frequency.value = 900; w.connect(k).connect(summ).connect(laut); w.start(); summ.osz = w;
     } catch { c = null; }
   },
   schalten(an) { this.an = an; if (laut) laut.gain.value = an ? 0.6 : 0; },
@@ -37,5 +38,7 @@ export const ton = {
   muenze() { this.klang([1318], 0.12, 0.05); this.klang([1760], 0.22, 0.05, 'sine', 0.08); },
   bauen() { this.stoss(420, 0.12, 0.5, 2); setTimeout(() => this.stoss(1500, 0.09, 0.3, 6), 90); },
   klick() { this.stoss(1900, 0.05, 0.22, 5); },
+  /** Fahrmotoren und Rollen eines Elektrozugs. */
+  strom(staerke, tempo) { if (summ) { summ.gain.setTargetAtTime(staerke * 0.09, c.currentTime, 0.2); summ.osz.frequency.setTargetAtTime(140 + (tempo * 26) % 420 + tempo * 6, c.currentTime, 0.25); } },
   diesel(staerke, tempo) { if (brumm) { brumm.gain.setTargetAtTime(staerke * 0.35, c.currentTime, 0.15); brumm.osz.frequency.setTargetAtTime(44 + tempo * 3.4, c.currentTime, 0.2); } },
 };

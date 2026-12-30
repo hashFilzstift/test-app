@@ -48,11 +48,88 @@ function stirn(f, R, xb, farbe) {
 const ZIFFERN = { R: '110101110101101', E: '111100110100111', 6: '011100111101111' };
 /** Zugzielanzeige aus Leuchtpunkten: „RE 6“. */
 function anzeige(platz, y0, y1, farbe) { const h = (y1 - y0) / 5, w = h * 0.95; [['R', -5], ['E', -1], ['6', 4]].forEach(([z, s]) => { for (let i = 0; i < 15; i++) if (ZIFFERN[z][i] === '1') { const y = y1 - h * (Math.floor(i / 3) + 1), q = (s + i % 3) * w; platz('licht', y + h * 0.1, y + h * 0.9, q, q + w * 0.9, q, q + w * 0.9, farbe, 0.03); } }); }
-Object.assign(ZIFFERN, { 9: '111101111001110', 1: '010110010010111', 7: '111001010010010', 8: '111101111101111', 5: '111100110001110' });
+Object.assign(ZIFFERN, { B: '110101110101110', 3: '111001011001111', 4: '101101111001001', 0: '111101101101111', 9: '111101111001110', 1: '010110010010111', 7: '111001010010010', 8: '111101111101111', 5: '111100110001110' });
 /** Betriebsnummer aus Punkten der Größe w: vorn (Blick auf +x) oder an der Seite. */
 function schild(f, x, y, text, w, c) { const n = text.length * 4 - 1; f.mit('lack'); [...text].forEach((z, i) => { for (let q = 0; q < 15; q++) if (ZIFFERN[z]?.[q] === '1') { const v = (n / 2 - i * 4 - q % 3) * w, h = y + (4 - Math.floor(q / 3)) * w * 1.15; f.viereck([x, h, v], [x, h, v - w], [x, h + w * 1.15, v - w], [x, h + w * 1.15, v], c); } }); }
 function schildSeite(f, x, y, z, text, w, c, s) { const n = text.length * 4 - 1; f.mit('lack'); [...text].forEach((t, i) => { for (let q = 0; q < 15; q++) if (ZIFFERN[t]?.[q] === '1') { const u = x + s * (i * 4 + q % 3 - n / 2) * w, h = y + (4 - Math.floor(q / 3)) * w * 1.15; f.viereck([u, h, z], [u + s * w, h, z], [u + s * w, h + w * 1.15, z], [u, h + w * 1.15, z], c); } }); }
 const bogenBreite = (b, y0, h, y) => y <= y0 ? b : b * Math.cos(Math.asin(Math.min(1, ((y - y0) / h) ** 1.25)));
+
+// ---------- Baureihe 1440 ----------
+const ETB = 1.46, ET = '#989d9d', HOLM = '#b0b4b3', ETD = '#6d7376', TUER = '#1a5f40', ETLICHT = new THREE.Color().setRGB(0.0526, 0.056, 0.056), SCHEIBE = new THREE.Color().setRGB(0.0475, 0.053, 0.058), // Rot steuert, ob ein Fenster nachts leuchtet
+  MASKE = '#0f1113', N0 = -12.1, NL = 2.8; // Spitze liegt bei −x, NL ist die Länge des Bugs
+const stufe = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+/** Bug: [Rücksprung der Mitte, Höhe, halbe Breite, Tiefe der Ecke]. Unten steht er fast senkrecht, ab der Scheibe biegt er in einem Bogen ins Dach. */
+const NASE = [[0.24, 0.28, 1.34, 1.45], [0.04, 0.72, 1.4, 1.5], [0, 1.05, ETB, 1.5], [0.03, 1.5, ETB, 1.5], [0.12, 1.95, ETB, 1.6], [0.35, 2.45, ETB, 1.8], [0.62, 2.85, ETB, 1.9], [0.93, 3.22, 1.38, 1.8], [1.42, 3.62, 1.17, 1.35], [1.85, 3.79, 0.98, 0.95], [NL, 3.9, 0.86, 0.01]], NP = 0.8;
+const naseBei = y => { let i = 0; while (i < NASE.length - 2 && y > NASE[i + 1][1]) i++; const p = NASE[Math.max(0, i - 1)], a = NASE[i], b = NASE[i + 1], q = NASE[Math.min(NASE.length - 1, i + 2)], h = b[1] - a[1], t = Math.max(0, Math.min(1, (y - a[1]) / h)); return [0, 2, 3].map(k => { const m0 = (b[k] - p[k]) / (b[1] - p[1] || 1) * h, m1 = (q[k] - a[k]) / (q[1] - a[1] || 1) * h, t2 = t * t, t3 = t2 * t; return a[k] * (2 * t3 - 3 * t2 + 1) + m0 * (t3 - 2 * t2 + t) + b[k] * (3 * t2 - 2 * t3) + m1 * (t3 - t2); }); };
+/** Grundfläche: u −1…1 läuft von der einen Seite über die Front zur anderen, Querschnitt ist eine Superellipse. */
+const naseGrund = (y, u) => { const [x, B, c] = naseBei(y), w = Math.min(1, Math.abs(u)) * Math.PI / 2; const q = Math.sin(w) ** NP; return [N0 + x + c * (1 - Math.max(0, Math.cos(w)) ** NP), y + 0.18 * stufe(3.1, 3.75, y) * (1 - 0.55 * stufe(3.78, 3.9, y)) * (1 - q * q), Math.sign(u) * B * q]; }; // die Dachkappe ist in der Mitte leicht gewölbt
+/** Gegenstück dazu: welches u bei der Höhe y den seitlichen Abstand z hat. */
+const naseU = (y, z) => Math.sign(z) * Math.asin(Math.min(1, (Math.abs(z) / naseBei(y)[1]) ** (1 / NP))) / (Math.PI / 2);
+const senkrecht = (o, y, u) => { const e = 0.015, y0 = Math.max(0.28, y - 0.02), y1 = Math.min(3.9, y + 0.02), a = o(y, Math.max(-1, u - e)), b = o(y, Math.min(1, u + e)), p = o(y0, u), q = o(y1, u), x = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], z = [q[0] - p[0], q[1] - p[1], q[2] - p[2]], n = [x[1] * z[2] - x[2] * z[1], x[2] * z[0] - x[0] * z[2], x[0] * z[1] - x[1] * z[0]], l = Math.hypot(...n) || 1; return n.map(v => v / l); };
+/** Punkt d Meter vor der Grundfläche. */
+const naseOrt = (y, u, d = 0) => { const p = naseGrund(y, u); if (!d) return p; const n = senkrecht(naseGrund, y, u); return [p[0] + n[0] * d, p[1] + n[1] * d, p[2] + n[2] * d]; };
+/** Gewölbtes Feld auf dem Bug mit weichen Kanten im Licht. u0, u1 und d dürfen vom Ort abhängen. */
+function nase(f, art, y0, y1, u0, u1, c, d = 0, ny = 6, nu = 8) { const bunt = typeof c === 'function' ? c : null; if (bunt) c = ET;
+  if (!Form.fein) { ny = Math.max(1, ny >> 1); nu = Math.max(2, nu >> 1); } const F = new THREE.Color(c), U0 = typeof u0 === 'function' ? u0 : () => u0, U1 = typeof u1 === 'function' ? u1 : () => u1, D = typeof d === 'function' ? d : () => d, o = (y, u) => naseOrt(y, u, D(y, u)); f.mit(art);
+  const R = Array.from({ length: ny + 1 }, (_, i) => { const y = y0 + (y1 - y0) * i / ny; return Array.from({ length: nu + 1 }, (_, j) => { const u = U0(y) + (U1(y) - U0(y)) * j / nu; return [o(y, u), senkrecht(o, y, u), bunt ? bunt(y, u) : F]; }); });
+  for (let i = 0; i < ny; i++) for (let j = 0; j < nu; j++) { const A = R[i][j], B = R[i][j + 1], C = R[i + 1][j + 1], E = R[i + 1][j]; for (const [p, n, F] of [A, B, C, A, C, E]) { f.p.push(...p); f.n.push(...n); f.c.push(F.r, F.g, F.b); f.a.push(f.art); } }
+}
+// Schwarze Maske: unten rund wie ein U, nach oben breiter, läuft als dunkle Kappe ins Dach
+const M0 = 1.94, KANTE = [[2.1, 0.53], [2.38, 0.7], [2.8, 0.87], [3.2, 1.0], [3.45, 1.05], [3.6, 1.02], [3.75, 0.89], [3.9, 0.74]];
+const maske = y => { if (y < 2.1) return 0.53 * Math.max(0, (y - M0) / 0.16) ** 0.45; let i = 0; while (i < KANTE.length - 2 && y > KANTE[i + 1][0]) i++; const [a, b] = KANTE[i], [c, e] = KANTE[i + 1]; return b + (e - b) * Math.min(1, (y - a) / (c - a)); };
+/** So weit stehen die silbernen Holme neben der Scheibe vor der Maske. */
+const holm = (y, u) => { const e = naseU(y, maske(y)), t = Math.max(0, Math.min(1, (Math.abs(u) - e) / (1 - e))); return 0.085 * stufe(M0, 2.35, y) * (1 - 0.75 * stufe(3.45, 3.9, y)) * (1 - t) ** 1.6; };
+/** Vorn helleres Silber, zur Seite hin der dunklere Ton des Wagenkastens. */
+const HELL = new THREE.Color(HOLM), DUNKEL = new THREE.Color(ET), bugfarbe = (y, u) => HELL.clone().lerp(DUNKEL, stufe(0.62, 0.86, Math.abs(u)) * (1 - stufe(3.3, 3.8, y)));
+/** Leuchtende oder helle Schrift in Punkten auf dem Bug, oben bei y. */
+function nasenschrift(f, text, y, w, h, c, d) { const n = [...text].reduce((s, z) => s + (z === ' ' ? 2 : 4), -1), x = (y, z) => naseOrt(y, naseU(y, z), d); let o = 0; for (const z of text) { if (z === ' ') { o += 2; continue; } for (let q = 0; q < 15; q++) if (ZIFFERN[z]?.[q] === '1') { const a = y - h * (Math.floor(q / 3) + 1), v = (o + q % 3 - n / 2) * w; f.viereck(x(a, v), x(a, v + w * 0.92), x(a + h * 0.92, v + w * 0.92), x(a + h * 0.92, v), c); } o += 4; } }
+const RUMPF = [[1.38, 0.72], [ETB, 0.95], [ETB, 2.85], [1.38, 3.22], [1.17, 3.62], [0.86, 3.88]], rumpfRing = [...RUMPF, ...RUMPF.map(([z, y]) => [-z, y]).reverse()];
+/** Getöntes Fensterband mit Türen auf beiden Seiten; erste: gelber Rahmen um die erste Klasse. */
+function seiten(f, x0, x1, tueren, erste = false) {
+  for (const s of [-1, 1]) {
+    const X = []; let a = x0; for (const t of [...tueren, x1 + 0.78]) { const b = t - 0.78, n = Math.max(1, Math.round((b - a - 0.3) / 1.55)), w = (b - a - 0.3) / n; if (b - a > 0.7) { f.mit('guss').box((a + b) / 2, 1.72, s * (ETB + 0.004), b - a - 0.18, 1.04, 0.012, '#24282a'); for (let i = 0; i < n; i++) X.push([a + 0.15 + (i + 0.5) * w, w - 0.16]); if (erste && a === x0) { f.mit('lack'); for (const y of [1.63, 2.78]) f.box((a + b) / 2, y, s * (ETB + 0.006), b - a - 0.06, 0.055, 0.014, '#d9b21c'); for (const x of [a + 0.05, b - 0.05]) f.box(x, 1.63, s * (ETB + 0.006), 0.055, 1.2, 0.014, '#d9b21c'); } } a = t + 0.78; }
+    for (const [x, w] of X) f.mit('guss').rund(x, 1.76, s * (ETB + 0.004), w + 0.07, 0.96, 0.024, '#1a1d20', 0.01).mit('fenster').rund(x, 1.8, s * (ETB + 0.012), w, 0.88, 0.024, ETLICHT, 0.01);
+    for (const x of tueren) { f.mit('lack').box(x, 0.58, s * (ETB + 0.004), 1.36, 2.32, 0.03, TUER); for (const q of [-1, 1]) f.mit('guss').rund(x + q * 0.32, 1.42, s * (ETB + 0.012), 0.36, 1.26, 0.026, '#17201c', 0.012).mit('fenster').rund(x + q * 0.32, 1.46, s * (ETB + 0.018), 0.29, 1.18, 0.026, ETLICHT, 0.012); f.mit('guss').box(x, 0.58, s * (ETB + 0.012), 0.03, 2.3, 0.02, SCHWARZ).box(x, 2.9, s * (ETB + 0.01), 1.42, 0.05, 0.03, '#5c6265').box(x, 0.5, s * (ETB - 0.06), 1.34, 0.05, 0.2, EISEN); }
+  }
+}
+const kasten = (f, x0, x1) => { f.mit('lack'); laengs(f, rumpfRing, x0, x1, ET); for (const z of [-0.9, 0.9]) { const v = x0 < -8.5 ? 1.1 : 0.05; f.rund((x0 + v + x1) / 2, 3.72, z, x1 - x0 - v - 0.05, 0.31, 0.15, HOLM, 0.05); if (v > 1) f.koerper(new THREE.BoxGeometry(1.2, 0.12, 0.13), x0 + 0.56, 3.9, z, HOLM, 0, 0, 0.11); } f.mit('stahl').box((x0 + x1) / 2, 3.86, 0, x1 - x0, 0.05, 1.7, '#7b8184'); };
+/** Dachaufbauten: Klimageräte und Stromrichter, beim Akkuzug dazu die Batterien. */
+function dach(f, x0, x1, akku) {
+  const n = Math.max(2, Math.round((x1 - x0) / 2.7)), w = (x1 - x0) / n; for (let i = 0; i < n; i++) { const x = x0 + (i + 0.5) * w; if (akku) { f.mit('stahl').rund(x, 3.9, 0, w - 0.22, 0.44, 1.75, i % 3 ? '#a9adad' : '#6f767a', 0.05); f.mit('guss'); for (const q of [-0.5, 0, 0.5]) f.box(x + q * w * 0.5, 4.33, 0, 0.07, 0.04, 1.6, '#555b5f'); } else if (i % 2) f.mit('stahl').rund(x, 3.9, 0, w - 0.5, 0.33, 1.55, '#5e6468', 0.06).mit('guss').box(x, 4.23, 0, w - 1.0, 0.03, 1.1, '#3a3f42'); else f.mit('guss').box(x, 3.9, 0.35, w - 0.7, 0.2, 0.5, '#4b5155').box(x, 3.9, -0.4, w - 1.1, 0.14, 0.35, '#61686c'); }
+}
+/** Endwagen mit Führerstand. */
+function etkopf(akku, erste) {
+  const f = new Form(), n = N0, xb = n + NL, h = 7.62, silber = y => naseU(y, maske(y));
+  kasten(f, xb, h); seiten(f, n + 4.5, h - 0.3, [n + 8.4], erste);
+  // Bug: unten geschlossen, oben links und rechts der Maske je ein Holm mit Kante zur Scheibe
+  nase(f, 'lack', 0.28, M0, -1, 1, bugfarbe, 0, 14, 28); for (const s of [-1, 1]) { nase(f, 'lack', M0, 3.9, s > 0 ? silber : -1, s > 0 ? 1 : y => -silber(y), bugfarbe, holm, 24, 14); const m = Form.fein ? 26 : 12, K = Array.from({ length: m + 1 }, (_, i) => { const y = M0 + (3.9 - M0) * (i / m) ** 1.5, u = s * silber(y); return [naseOrt(y, u, holm(y, u)), naseOrt(y, u, -0.01)]; }); for (let i = 0; i < m; i++) if (s > 0) f.viereck(K[i][1], K[i][0], K[i + 1][0], K[i + 1][1], '#8d9291'); else f.viereck(K[i][0], K[i][1], K[i + 1][1], K[i + 1][0], '#8d9291'); }
+  for (const s of [-1, 1]) { const S = Array.from({ length: 25 }, (_, i) => 0.28 + 3.62 * i / 24).map(y => { const p = naseOrt(y, s); return [p, [xb + 0.02, y, p[2]]]; }); for (let i = 0; i + 1 < S.length; i++) if (s > 0) f.viereck(S[i][0], S[i][1], S[i + 1][1], S[i + 1][0], ET); else f.viereck(S[i][1], S[i][0], S[i + 1][0], S[i + 1][1], ET); }
+  f.mit('guss').box(n + 1.85, 0.36, 0, 1.4, 0.5, 1.9, '#1a1d1f');
+  nase(f, 'lack', M0, 3.9, y => -silber(y), silber, MASKE, 0.004, 24, 14); const glas = y => naseU(y, Math.max(0.05, maske(y) - 0.075)); nase(f, 'fenster', 2.27, 3.46, y => -glas(y), glas, SCHEIBE, 0.016, 12, 12);
+  f.mit('lack'); nasenschrift(f, '1440', 2.17, 0.02, 0.021, '#d5d8d8', 0.014);
+  f.mit('guss'); for (const [a, b] of [[[2.34, 0.12], [2.98, -0.42]]]) f.leitung([0, 0.5, 1].map(t => { const y = a[0] + (b[0] - a[0]) * t; return naseOrt(y, naseU(y, a[1] + (b[1] - a[1]) * t), 0.05); }), 0.014, SCHWARZ, 5, 6);
+  // Scheinwerfer als schräge Tropfen, Öffnung mit Kupplung, Lippe darunter
+  for (const s of [-1, 1]) { const L = (a, b) => s > 0 ? [y => naseU(y, a(y)), y => naseU(y, b(y))] : [y => naseU(y, -b(y)), y => naseU(y, -a(y))], t = y => (y - 1.46) / 0.6, i = y => 0.665 + 0.13 * t(y) + 0.05 * t(y) ** 8, a = y => 0.685 + 0.37 * Math.sin(Math.min(1, t(y) * 1.25) * Math.PI / 2) - 0.13 * t(y) ** 7; const d = (y, u) => 0.012 + holm(y, u); nase(f, 'fenster', 1.46, 2.06, ...L(i, a), '#111417', d, 10, 5);
+    nase(f, 'licht', 1.76, 1.94, ...L(y => i(y) + 0.045, y => i(y) + 0.045 + 0.13), '#ffe9b8', (y, u) => d(y, u) + 0.012, 3, 3); nase(f, 'guss', 1.6, 1.71, ...L(y => i(y) + 0.035, y => i(y) + 0.13), '#9a1c15', (y, u) => d(y, u) + 0.012, 2, 2); }
+  nase(f, 'guss', 0.46, 1.38, y => naseU(y, -0.56 - 0.08 * y), y => naseU(y, 0.56 + 0.08 * y), '#0b0c0d', 0.008, 6, 6); f.mit('guss').rohr(n - 0.02, 1.0, 0, 0.1, 0.5, '#2b2f32', 'x', 0.1, 10).rund(n - 0.3, 0.84, 0, 0.3, 0.34, 0.86, '#25292b', 0.03).box(n - 0.46, 0.9, 0.18, 0.05, 0.2, 0.3, '#3b4043').rohr(n - 0.47, 1.0, -0.2, 0.09, 0.07, '#4a5053', 'x', 0.06, 12);
+  // Fuge, Führerstandstür mit Griffstangen, Klappe
+  for (const s of [-1, 1]) { f.mit('guss').box(xb, 0.72, s * (ETB + 0.001), 0.022, 2.2, 0.012, '#6d7374').box(n + 3.38, 0.86, s * (ETB + 0.001), 0.72, 2.18, 0.012, '#7d8384').mit('lack').box(n + 3.38, 0.88, s * (ETB + 0.005), 0.68, 2.14, 0.014, ET).mit('guss').rund(n + 3.38, 2.03, s * (ETB + 0.008), 0.42, 0.84, 0.024, '#1a1d20', 0.012).rund(n + 3.38, 1.4, s * (ETB + 0.008), 0.4, 0.48, 0.024, '#1a1d20', 0.012).mit('fenster').rund(n + 3.38, 2.07, s * (ETB + 0.014), 0.34, 0.76, 0.024, SCHEIBE, 0.012).rund(n + 3.38, 1.44, s * (ETB + 0.014), 0.32, 0.4, 0.024, SCHEIBE, 0.012).mit('guss'); for (const q of [-1, 1]) f.box(n + 3.38 + q * 0.46, 0.95, s * (ETB + 0.012), 0.035, 1.75, 0.03, '#2b2f31'); }
+  // Schürzen zwischen den Drehgestellen, vorn schräg abgeschnitten, Faltenbalg am Gelenk
+  f.mit('lack').box(0.1, 0.32, 0, 10.4, 0.45, 2.8, ETD); for (const s of [-1, 1]) { const z = s * 1.4, P = [[-5.6, 0.74, z], [-5.1, 0.32, z], [-5.1, 0.76, z]]; f.viereck(...(s > 0 ? [P[0], P[1], P[2], P[2]] : [P[1], P[0], P[2], P[2]]), ETD); }
+  f.mit('guss').box(h + 0.1, 0.75, 0, 0.36, 2.95, 2.3, '#1b1e20'); dach(f, n + 3.4, h - 0.6, akku);
+  return f.geometrie();
+}
+/** Mittelwagen; buegel: trägt den Stromabnehmer. */
+function etmitte(akku, buegel) {
+  const f = new Form(), h = 8.22; kasten(f, -h, h); seiten(f, -h + 0.3, h - 0.3, [-3.6, 3.6]); f.mit('lack').box(0, 0.32, 0, 12.2, 0.45, 2.8, ETD); for (const s of [-1, 1]) f.mit('guss').box(s * (h + 0.09), 0.75, 0, 0.36, 2.95, 2.3, '#1b1e20'); dach(f, -h + 0.7, buegel ? 2.6 : h - 0.7, akku);
+  if (buegel) { f.mit('stahl').box(5.2, 3.9, 0, 3.6, 0.07, 1.5, '#6a7175'); for (const x of [4.35, 6.05]) for (const z of [-0.5, 0.5]) f.mit('guss').rohr(x, 4.02, z, 0.06, 0.2, '#6b3324', 'y', 0.05, 8); f.mit('stahl').box(5.2, 4.12, 0.5, 1.9, 0.05, 0.06, EISEN).box(5.2, 4.12, -0.5, 1.9, 0.05, 0.06, EISEN).box(6.0, 4.12, 0, 0.08, 0.06, 1.1, EISEN); }
+  return f.geometrie();
+}
+/** Zugzielanzeige oben in der Frontscheibe. */
+function linienschild(text) { const f = new Form(); nase(f, 'guss', 3.18, 3.42, y => naseU(y, -0.68), y => naseU(y, 0.68), '#0b0d0e', 0.022, 2, 6); f.mit('licht'); nasenschrift(f, text, 3.385, 0.034, 0.034, '#ffab3a', 0.032); return f.geometrie(); }
+/** Einholm-Stromabnehmer aus Unterarm, Oberarm und Schleifleiste. */
+const ARM = [1.72, 1.9], unterarm = () => { const f = new Form('stahl'); f.box(ARM[0] / 2, -0.04, 0, ARM[0], 0.08, 0.1, '#5a6165').box(ARM[0] / 2, -0.1, 0.12, ARM[0] * 0.92, 0.03, 0.03, '#474d51'); return f.geometrie(); }, oberarm = () => { const f = new Form('stahl'); for (const s of [-1, 1]) f.koerper(new THREE.BoxGeometry(ARM[1], 0.045, 0.045), ARM[1] / 2, 0, s * 0.2, '#6b7377', 0, -s * 0.12, 0); f.rohr(0, 0, 0, 0.05, 0.5, EISEN, 'z', 0.05, 8); return f.geometrie(); }, wippe = () => { const f = new Form('stahl'); for (const x of [-0.16, 0.16]) { f.mit('guss').box(x, -0.05, 0, 0.06, 0.05, 1.1, '#25282a').mit('stahl'); for (const s of [-1, 1]) f.leitung([[x, -0.03, s * 0.55], [x, -0.05, s * 0.75], [x, -0.17, s * 0.93], [x, -0.3, s * 0.99]], 0.018, '#7d8589', 5, 5); } f.box(0, -0.12, 0, 0.3, 0.04, 0.5, '#5a6165'); return f.geometrie(); };
+export const DRAHT = 5.3; // Höhe des Fahrdrahts über Schienenoberkante
 
 /** Drehgestellwagen 26,4 m: Fensterband, Türen, Dach. */
 function rumpf(f, L, A, kopf = 0) {
@@ -165,11 +242,13 @@ const treib = () => { const f = new Form('stahl'); f.koerper(new THREE.BoxGeomet
 // ---------- Flotte ----------
 const BAU = {
   er20: () => er20(1), er20b: () => er20(2), abteil, steuer, dosto: () => dosto(false), dostoS: () => dosto(true), dampf, schmalwagen: () => schmalwagen(false), schmalgepaeck: () => schmalwagen(true),
+  etkopf: () => etkopf(false, false), etkopfS: () => etkopf(false, true), akkukopf: () => etkopf(true, false), akkukopfS: () => etkopf(true, true), etmitte: () => etmitte(false), akkumitte: () => etmitte(true), etmitteP: () => etmitte(false, true), akkumitteP: () => etmitte(true, true), unterarm, oberarm, wippe,
   g_lok: () => gestell(2.7, 1.02, 0.5), g_wagen: () => gestell(2.5, 1.0, 0.46), g_schmal: () => gestell(1.3, 0.62, 0.36), a_lok: () => achse(0.55, 0.75), a_wagen: () => achse(0.46, 0.75), a_schmal: () => achse(0.375, 0.4), rad: () => speichenrad(0.4, 0.4, 9, true), lauf: () => speichenrad(0.275, 0.4, 8, false), kuppel: () => stange(4.15, [-2, -1, 0, 1, 2]), treib,
 };
-const PLATZ = { er20: 24, er20b: 24, abteil: 96, steuer: 24, dosto: 48, dostoS: 24, dampf: 20, schmalwagen: 80, schmalgepaeck: 20, g_lok: 96, g_wagen: 320, g_schmal: 200, a_lok: 192, a_wagen: 640, a_schmal: 400, rad: 100, lauf: 40, kuppel: 40, treib: 40 };
+const ET_WAGEN = ['etkopf', 'etkopfS', 'akkukopf', 'akkukopfS', 'etmitte', 'akkumitte', 'etmitteP', 'akkumitteP'];
+const PLATZ = { unterarm: 60, oberarm: 60, wippe: 60, ...Object.fromEntries(ET_WAGEN.map(n => [n, 48])), er20: 24, er20b: 24, abteil: 96, steuer: 24, dosto: 48, dostoS: 24, dampf: 20, schmalwagen: 80, schmalgepaeck: 20, g_lok: 96, g_wagen: 320, g_schmal: 200, a_lok: 192, a_wagen: 640, a_schmal: 400, rad: 100, lauf: 40, kuppel: 40, treib: 40 };
 /** Achsen je Drehgestell: [Drehgestell, Achse, Radius, halber Achsstand] */
-const UNTEN = { er20: ['g_lok', 'a_lok', 0.55, 1.35], er20b: ['g_lok', 'a_lok', 0.55, 1.35], abteil: ['g_wagen', 'a_wagen', 0.46, 1.25], steuer: ['g_wagen', 'a_wagen', 0.46, 1.25], dosto: ['g_wagen', 'a_wagen', 0.46, 1.25], dostoS: ['g_wagen', 'a_wagen', 0.46, 1.25], schmalwagen: ['g_schmal', 'a_schmal', 0.375, 0.65], schmalgepaeck: ['g_schmal', 'a_schmal', 0.375, 0.65] };
+const UNTEN = { ...Object.fromEntries(ET_WAGEN.map(n => [n, ['g_wagen', 'a_wagen', 0.46, 1.25]])), er20: ['g_lok', 'a_lok', 0.55, 1.35], er20b: ['g_lok', 'a_lok', 0.55, 1.35], abteil: ['g_wagen', 'a_wagen', 0.46, 1.25], steuer: ['g_wagen', 'a_wagen', 0.46, 1.25], dosto: ['g_wagen', 'a_wagen', 0.46, 1.25], dostoS: ['g_wagen', 'a_wagen', 0.46, 1.25], schmalwagen: ['g_schmal', 'a_schmal', 0.375, 0.65], schmalgepaeck: ['g_schmal', 'a_schmal', 0.375, 0.65] };
 const lack = new THREE.Color(), M = new THREE.Matrix4(), T = new THREE.Matrix4(), K = new THREE.Matrix4(), A = [], B = [];
 export const WAGENFARBEN = ['#33502f', '#2f4a30', '#374f2c', '#2c4631'];
 export class Flotte {
@@ -179,7 +258,7 @@ export class Flotte {
   /** Baut eine Bauart erst, wenn sie gebraucht wird. */
   netz(n, fein) {
     const name = fein ? n : n + '_f'; if (this.netze[name]) return this.netze[name];
-    for (const q of [false, true]) { Form.fein = q; const g = BAU[n](), z = PLATZ[n], m = new THREE.InstancedMesh(g, stoffFlotte, z); m.livree = new THREE.InstancedBufferAttribute(new Float32Array(z * 3).fill(1), 3); g.setAttribute('livree', m.livree); m.castShadow = m.receiveShadow = true; m.frustumCulled = false; m.count = 0; this.szene.add(m); this.netze[q ? n : n + '_f'] = m; }
+    for (const q of [false, true]) { Form.fein = q; const g = n.startsWith('L:') ? linienschild(n.slice(2)) : BAU[n](), z = PLATZ[n] ?? 24, m = new THREE.InstancedMesh(g, stoffFlotte, z); m.livree = new THREE.InstancedBufferAttribute(new Float32Array(z * 3).fill(1), 3); g.setAttribute('livree', m.livree); m.castShadow = m.receiveShadow = true; m.frustumCulled = false; m.count = 0; this.szene.add(m); this.netze[q ? n : n + '_f'] = m; }
     const nah = this.netze[n], g = new THREE.BufferGeometry(); for (const [k, a] of Object.entries(this.netze[n + '_f'].geometry.attributes)) g.setAttribute(k, k === 'livree' ? nah.livree : a); g.setIndex(this.netze[n + '_f'].geometry.index); this.szene.add(vertreten(nah, g)); return this.netze[name];
   }
   dazu(n, matrix, farbe) { const m = this.netz(n, this.fein); if (m.count >= m.instanceMatrix.count) return; if (farbe) { lack.set(farbe); m.livree.setXYZ(m.count, lack.r, lack.g, lack.b); } m.setMatrixAt(m.count++, matrix); }
@@ -190,12 +269,18 @@ export class Flotte {
     for (const z of zuege) {
       z.mitte(A); const d = Math.hypot(A[0] - p.x, A[2] - p.z); z.weit = d; if (d > 3200) continue; const farbe = WAGENFARBEN[z.id % 4], um = z.um ? -1 : 1;
       z.T.wagen.forEach((w, i) => {
-        z.fahrzeug(i, A, B); const mx = (A[0] + B[0]) / 2, my = (A[1] + B[1]) / 2, mz = (A[2] + B[2]) / 2; if (!blick.sieht(mx, my + 2, mz, 18)) return; const e = Math.hypot(mx - p.x, my - p.y, mz - p.z); this.fein = e < this.nahweite; this.lage(A, B, M); this.dazu(w[0], M, farbe); if (e > 900) return;
+        z.fahrzeug(i, A, B); const mx = (A[0] + B[0]) / 2, my = (A[1] + B[1]) / 2, mz = (A[2] + B[2]) / 2; if (!blick.sieht(mx, my + 2, mz, 18)) return; const e = Math.hypot(mx - p.x, my - p.y, mz - p.z); this.fein = e < this.nahweite; if (w[4]) for (let q = 0; q < 5; q++) [A[q], B[q]] = [B[q], A[q]]; this.lage(A, B, M); this.dazu(w[0], M, farbe); if (e > 900) return;
+        if (z.T.strom) { if (w[0].endsWith('P')) this.buegel(z); if (w[0].includes('kopf') && e < 260) this.dazu('L:' + z.linie, M); }
         if (w[0] === 'dampf') return this.raeder(z, um);
-        const [g, a, r, h] = UNTEN[w[0]], win = -z.winkel / r * um; for (const q of [A, B]) { const s = Math.sign((A[0] - B[0]) * q[3] + (A[2] - B[2]) * q[4]) || 1; K.set(q[3] * s, 0, -q[4] * s, q[0] - U.x, 0, 1, 0, q[1], q[4] * s, 0, q[3] * s, q[2] - U.z, 0, 0, 0, 1); this.dazu(g, K); if (e < 400) for (const x of [-h, h]) { T.makeRotationZ(win).setPosition(x, r, 0); T.premultiply(K); this.dazu(a, T); } }
+        const [g, a, r, h] = UNTEN[w[0]], win = -z.winkel / r * um; for (const q of w[5] === undefined || w[5] === 'AB' ? [A, B] : w[5] === 'B' ? [B] : []) { const s = Math.sign((A[0] - B[0]) * q[3] + (A[2] - B[2]) * q[4]) || 1; K.set(q[3] * s, 0, -q[4] * s, q[0] - U.x, 0, 1, 0, q[1], q[4] * s, 0, q[3] * s, q[2] - U.z, 0, 0, 0, 1); this.dazu(g, K); if (e < 400) for (const x of [-h, h]) { T.makeRotationZ(win).setPosition(x, r, 0); T.premultiply(K); this.dazu(a, T); } }
       });
     }
     for (const m of Object.values(this.netze)) { m.visible = m.count > 0; if (m.count) for (const a of [m.instanceMatrix, m.livree]) { a.clearUpdateRanges(); a.addUpdateRange(0, m.count * a.itemSize); a.needsUpdate = true; } }
+  }
+  /** Stromabnehmer: Die Schleifleiste liegt am Draht an oder ruht auf dem Dach. */
+  buegel(z) {
+    const x0 = 6.0, y0 = 4.16, b = z.buegel * z.buegel * (3 - 2 * z.buegel), Y = 4.36 + (DRAHT - 4.36) * b, X = 5.15 + 0.15 * (1 - b), dx = X - x0, dy = Y - 0.1 - y0, d = Math.hypot(dx, dy), [l1, l2] = ARM, a = Math.acos(Math.max(-1, Math.min(1, (l1 * l1 + d * d - l2 * l2) / (2 * l1 * d)))), w = Math.atan2(dy, dx), u = w - a > -0.02 && dx > 0 ? w - a : w + (dx < 0 ? a : -a), k = Math.max(0.02, Math.sin(u) * l1), kx = x0 + Math.cos(u) * l1, ky = y0 + k; // Knie zeigt zur Zugmitte
+    const an = (n, x, y, dreh) => { T.makeRotationZ(dreh).setPosition(x, y, 0); T.premultiply(M); this.dazu(n, T); }; an('unterarm', x0, y0, Math.atan2(k, kx - x0)); an('oberarm', kx, ky, Math.atan2(Y - 0.1 - ky, X - kx)); an('wippe', X, Y, 0);
   }
   raeder(z, um) {
     if (z.lokRueck) um = -um; const w = -z.winkel / 0.4 * um, an = (n, x, y, q, dreh = 0) => { T.makeRotationZ(dreh).setPosition(x, y, q); T.premultiply(M); this.dazu(n, T); }; for (const x of [-2, -1, 0, 1, 2]) an('rad', x, 0.4, 0, w); for (const x of [-3.8, 3.8]) an('lauf', x, 0.275, 0, -z.winkel / 0.275 * um);

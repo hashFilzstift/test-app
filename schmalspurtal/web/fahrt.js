@@ -3,26 +3,50 @@ import { klemme } from './form.js';
 
 /** Fahrzeuge: [Bauart, Länge über Puffer, Drehzapfenabstand]. */
 const V = { lok: ['er20', 19.28, 10.36], abteil: ['abteil', 26.4, 19], steuer: ['steuer', 26.4, 19], dosto: ['dosto', 26.8, 20], dostoS: ['dostoS', 27.27, 20], dampf: ['dampf', 11.3, 4], schmal: ['schmalwagen', 13.4, 8.4], gepaeck: ['schmalgepaeck', 9.6, 5.6] };
+/** Triebzug auf Jakobsdrehgestellen: [Bauart, Länge, Zapfenabstand, Mitte der Zapfen ab Zugspitze, gedreht, eigene Drehgestelle]. */
+const KOPF = 19.9, MITTE = 16.8, einheit = (n, akku) => { const k = akku ? 'akkukopf' : 'etkopf', m = akku ? 'akkumitte' : 'etmitte'; return [[k + 'S', KOPF, 15.6, 12.1, true, 'AB'], ...Array.from({ length: n - 2 }, (_, i) => [i ? m : m + 'P', MITTE, MITTE, MITTE / 2, false, i < n - 3 ? 'B' : '']), [k, KOPF, 15.6, KOPF - 12.1, false, 'AB']]; };
 export const TYPEN = {
   re6alt: { name: 'RE 6 mit Abteilwagen', kurz: 'RE 6', text: 'Siemens-Diesellok und Reichsbahn-Wagen, Einsatz 2015 bis 2024', schmal: false, preis: 95000, kmh: 120, plaetze: 330, kraft: 5.2, a0: 0.5, wende: 6, jeKm: 5, wagen: [V.lok, V.abteil, V.abteil, V.abteil, V.abteil, V.steuer], farbe: '#2a4aa0', tarif: 1 },
   re6dosto: { name: 'RE 6 mit Doppelstockwagen', kurz: 'RE 6', text: 'Siemens-Diesellok und drei rote Doppelstockwagen, ab Dezember 2024', schmal: false, preis: 160000, kmh: 140, plaetze: 380, kraft: 6.8, a0: 0.55, wende: 5, jeKm: 5, wagen: [['er20b', 19.28, 10.36], V.dosto, V.dosto, V.dostoS], farbe: '#c4161c', tarif: 1.05 },
   dampf: { name: 'Dampfzug 750 mm', kurz: 'Dampfzug', text: 'Dampflok in der Art der Baureihe 99.77 mit vier Personenwagen', schmal: true, preis: 60000, kmh: 30, plaetze: 160, kraft: 2.6, a0: 0.22, wende: 9, jeKm: 4, dampf: true, wagen: [V.dampf, V.gepaeck, V.schmal, V.schmal, V.schmal, V.schmal], farbe: '#7c1f1a', tarif: 2.4 },
+  et3: { name: 'BR 1440, Dreiteiler', kurz: 'RB 45', text: 'Elektrischer Triebzug Coradia Continental, dreiteilig', strom: true, preis: 130000, kmh: 160, plaetze: 150, kraft: 15, a0: 1.0, wende: 6, jeKm: 3.5, wagen: einheit(3), farbe: '#2f8f57', tarif: 1.05 },
+  et5: { name: 'BR 1440, Fünfteiler', kurz: 'RE 3', text: 'Elektrischer Triebzug Coradia Continental, fünfteilig', strom: true, preis: 200000, kmh: 160, plaetze: 248, kraft: 14, a0: 0.95, wende: 6, jeKm: 4.5, wagen: einheit(5), farbe: '#2f8f57', tarif: 1.05 },
+  et33: { name: 'BR 1440, zwei Dreiteiler gekuppelt', kurz: 'RE 3', text: 'Zwei gekuppelte Dreiteiler Coradia Continental', strom: true, preis: 250000, kmh: 160, plaetze: 300, kraft: 15, a0: 1.0, wende: 6, jeKm: 6, wagen: [...einheit(3), ...einheit(3)], farbe: '#2f8f57', tarif: 1.05 },
+  et53: { name: 'BR 1440, Fünf- und Dreiteiler gekuppelt', kurz: 'RE 3', text: 'Fünfteiler und Dreiteiler Coradia Continental gekuppelt', strom: true, preis: 320000, kmh: 160, plaetze: 398, kraft: 14.5, a0: 0.95, wende: 6, jeKm: 7, wagen: [...einheit(5), ...einheit(3)], farbe: '#2f8f57', tarif: 1.05 },
+  akku3: { name: 'BR 1440.4 mit Akku', kurz: 'RE 6', text: 'Akkuzug Coradia Continental, fährt ohne Draht und lädt unter Draht', strom: true, akku: 1, preis: 150000, kmh: 160, plaetze: 150, kraft: 11, a0: 0.8, wende: 6, jeKm: 3.8, wagen: einheit(3, true), farbe: '#1d9a8a', tarif: 1.05 },
+  akku33: { name: 'BR 1440.4 mit Akku, gekuppelt', kurz: 'RE 6', text: 'Zwei gekuppelte Akkuzüge Coradia Continental, Einsatz ab Februar 2026', strom: true, akku: 2, preis: 330000, kmh: 160, plaetze: 300, kraft: 11, a0: 0.8, wende: 6, jeKm: 6.5, wagen: [...einheit(3, true), ...einheit(3, true)], farbe: '#1d9a8a', tarif: 1.05 },
 };
-for (const t of Object.values(TYPEN)) { t.lang = t.wagen.reduce((s, w) => s + w[1], 0); let o = 0; t.mitte = t.wagen.map(w => { const m = o + w[1] / 2; o += w[1]; return m; }); }
+/** Akku je Einheit: Inhalt in kWh, Verbrauch je km, Ladeleistung im Stand und während der Fahrt in kW. */
+export const AKKU = { inhalt: 840, jeKm: 6.2, stand: 1100, fahrt: 550, rest: 0.1 };
+for (const t of Object.values(TYPEN)) { t.lang = t.wagen.reduce((s, w) => s + w[1], 0); let o = 0; t.mitte = t.wagen.map(w => { const m = o + (w[3] ?? w[1] / 2); o += w[1]; return m; }); t.buegel = t.strom ? t.wagen.flatMap((w, i) => w[0].endsWith('P') ? [i] : []) : []; }
 const BREMS = 0.62, P0 = [], P1 = [];
 const takten = (m, t) => Math.ceil(m / t - 1e-6) * t;
 
 export class Zug {
   constructor(leitung, d) {
-    this.lt = leitung; this.bahn = leitung.bahn; this.typ = d.typ; this.T = TYPEN[d.typ]; this.id = d.id; this.name = d.name; this.lang = this.T.lang; this.spur = this.T.schmal ? 0.75 : 1.435; this.farbe = this.T.farbe;
+    this.lt = leitung; this.bahn = leitung.bahn; this.typ = d.typ; this.T = TYPEN[d.typ]; this.id = d.id; this.name = d.name; this.lang = this.T.lang; this.spur = this.T.schmal ? 0.75 : 1.435; this.farbe = this.T.farbe; this.linie = d.linie ?? this.T.kurz; this.ladung = d.ladung ?? 1; this.buegel = 1; this.unterDraht = true;
     this.halte = d.halte; this.takt = d.takt; this.basis = d.basis ?? 0; this.runde = d.runde ?? 0; this.i = d.i ?? 0; this.fahrt = d.fahrt ?? false; this.abMin = d.abMin ?? 0; this.v = d.v ?? 0; this.um = !!d.um; this.gaeste = d.gaeste ?? []; this.verdient = d.verdient ?? 0; this.spaet = d.spaet ?? 0; this.steht = !!d.steht; this.gefahren = d.gefahren ?? 0;
     this.P = []; this.s = 0; this.frei = 0; this.lokRueck = !!d.lokRueck; this.gedreht = !!d.gedreht; this.umweg = null; this.R = d.R ?? []; this.ziel = d.ziel ?? null; this.hält = []; this.warte = 0; this.text = ''; this.winkel = 0;
     const n = this.halte.length; this.folge = [...this.halte, ...this.halte.slice(1, -1).reverse()]; this.n = this.folge.length; this.wendet = i => { const q = ((i % this.n) + this.n) % this.n; return q === 0 || q === n - 1; };
     if (d.P) { let a = d.a0; for (const k of d.P) { this.P.push({ k, a }); a += this.bahn.laenge(k); } this.s = d.s; this.frei = d.s; }
   }
-  sichern() { const { typ, id, name, takt, basis, runde, i, fahrt, abMin, v, um, gaeste, verdient, spaet, steht, gefahren, s, frei, R, ziel, lokRueck, gedreht } = this; return { ...(this.T.dampf ? { lokRueck, gedreht, ...(this.umweg ? { umweg: this.umweg.s } : {}) } : {}), typ, id, name, halte: this.halte.map(h => h.name), takt, basis, runde, i, fahrt, abMin, v, um, gaeste, verdient, spaet, steht, gefahren, s, frei, R, ziel, a0: this.P[0].a, P: this.P.map(p => p.k) }; }
+  sichern() { const { linie, ladung, typ, id, name, takt, basis, runde, i, fahrt, abMin, v, um, gaeste, verdient, spaet, steht, gefahren, s, frei, R, ziel, lokRueck, gedreht } = this; return { ...(this.T.dampf ? { lokRueck, gedreht, ...(this.umweg ? { umweg: this.umweg.s } : {}) } : {}), ...(this.T.strom ? { linie } : {}), ...(this.T.akku ? { ladung } : {}), typ, id, name, halte: this.halte.map(h => h.name), takt, basis, runde, i, fahrt, abMin, v, um, gaeste, verdient, spaet, steht, gefahren, s, frei, R, ziel, a0: this.P[0].a, P: this.P.map(p => p.k) }; }
   hier(i = this.i) { return this.folge[((i % this.n) + this.n) % this.n]; }
-  get schmal() { return this.T.schmal; }
+  get schmal() { return !!this.T.schmal; }
+  /** Befahrbares Netz: Züge ohne Akku dürfen nur unter den Draht. */
+  get netz() { return this.T.strom && !this.T.akku ? this.bahn.anStrom : this.bahn.an; }
+  suchen(st, ziele, h, hart, weich) { return this.bahn.suchen(st, ziele, h, hart, weich, Infinity, this.netz); }
+  /** Gleis s Meter hinter dem Anfang des Fahrwegs. */
+  gleisBei(s) { const P = this.P; let i = P.length - 1; while (i && P[i].a > s) i--; return P[i].k >> 1; }
+  /** Stelle des vorderen Stromabnehmers. */
+  buegelOrt(i = this.T.buegel[0]) { const m = this.T.mitte[i] - 5.2; return this.um ? this.s - this.lang + m : this.s - m; }
+  /** Akku entladen oder laden, Stromabnehmer heben und senken. */
+  stromTick(dt, ds) {
+    const T = this.T, u = this.unterDraht = this.bahn.draht[this.gleisBei(this.buegelOrt())] === 1; this.buegel = klemme(this.buegel + (u ? dt : -dt) * 0.4, 0, 1); if (!T.akku) return;
+    if (u) this.ladung = Math.min(1, this.ladung + (this.fahrt ? AKKU.fahrt : AKKU.stand) * dt / 3600 / AKKU.inhalt); else this.ladung = Math.max(0, this.ladung - (ds / 1000 * AKKU.jeKm * klemme(1 + (this.steigung ?? 0) * 40, -0.3, 2.4) + dt / 3600 * 25) / AKKU.inhalt);
+  }
+  /** Fehlt noch Ladung für den Weg bis zum nächsten Halt mit Draht? */
+  laedt() { return !!this.T.akku && this.unterDraht && this.bedarf && this.ladung < Math.min(0.98, this.bedarf[this.i % this.n] + AKKU.rest); }
 
   // ---------- Lage ----------
   /** Punkt an der Stelle s des Fahrwegs: [x, y, z, tx, tz] in Fahrtrichtung. */
@@ -38,14 +62,14 @@ export class Zug {
   aufWeg(s, aus) { const U = this.umweg.leg(this.umweg.s); const L = U.P; let v = s - U.a; if (v < 0) v = 0; let i = Math.min(L.length - 2, Math.floor(v / 2)); const p = L[i], q = L[i + 1], t = klemme(v / 2 - i, 0, 1.5); for (let k = 0; k < 3; k++) aus[k] = p[k] + (q[k] - p[k]) * t; const dx = q[0] - p[0], dz = q[2] - p[2], l = Math.hypot(dx, dz) || 1; aus[3] = dx / l; aus[4] = dz / l; return aus; }
   /** Sucht für die Lok den Weg um den Zug herum und fährt ihn; ohne freies Umfahrgleis steht sie später einfach am anderen Ende. */
   umsetzen(stand = 0) {
-    const B = this.bahn, halb = this.T.wagen[0][1] / 2, M = 10, eigen = new Set(this.lage(this.P, this.s).keys.map(k => k >> 1)), kopf = this.P.at(-1), heck = this.lage(this.P, this.s).keys[0], hinten = this.lage(this.P, this.s).hinten, frei = k => { const e = k >> 1; if (B.an[e] < 2 || B.G.kanten[e].tunnel) return false; for (let i = B.teil0[e]; i < B.teil0[e + 1]; i++) if (B.wer[i] && B.wer[i] !== this.id) return false; const n = B.werK[B.anfang(k)]; return !n || n === this.id; };
+    const B = this.bahn, halb = this.T.wagen[0][1] / 2, M = 10, tief = k => Math.min(halb + M, B.laenge(k) - halb - 1), eigen = new Set(this.lage(this.P, this.s).keys.map(k => k >> 1)), kopf = this.P.at(-1), heck = this.lage(this.P, this.s).keys[0], hinten = this.lage(this.P, this.s).hinten, frei = k => { const e = k >> 1; if (B.an[e] < 2 || B.G.kanten[e].tunnel) return false; for (let i = B.teil0[e]; i < B.teil0[e + 1]; i++) if (B.wer[i] && B.wer[i] !== this.id) return false; const n = B.werK[B.anfang(k)]; return !n || n === this.id; };
     const D = new Map(), V = new Map(), H = [], rein = (k, d, v, w) => { if (d > 1600 || (D.get(k) ?? 1e9) <= d) return; D.set(k, d); V.set(k, [v, w]); H.push([d, k]); }; let ziel = null; const nahAmHeck = hinten < halb * 2 + 3;
     const weiter = (von, d, v, w) => { for (const q of B.weiter(von)) { if (!frei(q)) continue; if (eigen.has(q >> 1) && !(q === heck && !nahAmHeck)) continue; rein(q, d, v, w); } }; weiter(kopf.k, B.laenge(kopf.k) - (this.s - kopf.a) + halb + M, -1, false);
-    while (H.length) { let m = 0; for (let i = 1; i < H.length; i++) if (H[i][0] < H[m][0]) m = i; const [d, k] = H.splice(m, 1)[0]; if (D.get(k) < d) continue; if (k === heck && !nahAmHeck || nahAmHeck && B.weiter(k).includes(heck) && B.laenge(k) > halb * 2) { ziel = k; break; } weiter(k, d + B.laenge(k), k, false); if (B.laenge(k) > halb + M) weiter(k ^ 1, d + 2 * M, k, true); }
+    while (H.length) { let m = 0; for (let i = 1; i < H.length; i++) if (H[i][0] < H[m][0]) m = i; const [d, k] = H.splice(m, 1)[0]; if (D.get(k) < d) continue; if (k === heck && !nahAmHeck || nahAmHeck && B.weiter(k).includes(heck) && B.laenge(k) > halb * 2) { ziel = k; break; } weiter(k, d + B.laenge(k), k, false); if (tief(k) > halb + 0.8) weiter(k ^ 1, d + 2 * M, k, true); }
     if (ziel === null) return false; const K = []; for (let k = ziel; k !== -1; [k] = V.get(k)) K.unshift([k, V.get(k)[1]]);
     // In Abschnitte je Fahrtrichtung zerlegen und als Punktfolge ablegen
     const legs = []; let folge = [[kopf.k, this.s - kopf.a - halb]]; const lauf = (F, bis) => { const P = []; F.forEach(([k, u0], i) => { const L = B.laenge(k), e = i === F.length - 1 ? bis : L; for (let u = u0; u < e; u += 0.5) { const p = B.ort(k >> 1, k & 1 ? u : L - u, []); P.push([p[0], p[1], p[2]]); } }); const Q = [P[0]]; let s = 0; for (let i = 1; i < P.length; i++) { s += Math.hypot(P[i][0] - P[i - 1][0], P[i][2] - P[i - 1][2]); if (s >= Q.length * 2) Q.push(P[i]); } if (Q.length < 2) Q.push(P.at(-1)); return Q; };
-    for (const [k, um] of K) { if (um) { const z = folge.at(-1)[0]; legs.push({ P: lauf(folge, halb + M) }); folge = [[z ^ 1, B.laenge(z) - halb - M], [k, 0]]; } else folge.push([k, 0]); } legs.push({ P: lauf(folge, nahAmHeck ? Math.max(1, B.laenge(ziel) + hinten - halb - 0.5) : Math.max(1, hinten - halb - 0.5)) }); let a = 0, v = 1; for (const l of legs) { l.a = a; l.r = v; v = -v; a += (l.P.length - 1) * 2; l.b = a; }
+    for (const [k, um] of K) { if (um) { const z = folge.at(-1)[0]; legs.push({ P: lauf(folge, tief(z)) }); folge = [[z ^ 1, B.laenge(z) - tief(z)], [k, 0]]; } else folge.push([k, 0]); } legs.push({ P: lauf(folge, nahAmHeck ? Math.max(1, B.laenge(ziel) + hinten - halb - 0.5) : Math.max(1, hinten - halb - 0.5)) }); let a = 0, v = 1; for (const l of legs) { l.a = a; l.r = v; v = -v; a += (l.P.length - 1) * 2; l.b = a; }
     for (const [k] of K) { for (let i = B.teil0[k >> 1]; i < B.teil0[(k >> 1) + 1]; i++) if (!B.wer[i]) this.nehmen(0, i, 1e12); if (!B.werK[B.anfang(k)]) this.nehmen(1, B.anfang(k), 1e12); }
     this.umweg = { s: stand, ende: a, leg: s => legs.find(l => s < l.b) ?? legs.at(-1), r: s => (legs.find(l => s < l.b) ?? legs.at(-1)).r, v: 0 }; return true;
   }
@@ -99,25 +123,29 @@ export class Zug {
     const B = this.bahn, h = this.hier(this.fahrt ? this.i : this.i + 1), belegt = k => { let w = 0; const a = B.teil0[k >> 1], b = B.teil0[(k >> 1) + 1]; for (let i = a; i < b; i++) if (B.wer[i] && B.wer[i] !== this.id) w = 1; return w; };
     // Während der Fahrt beginnt der neue Weg am Ende der schon gestellten Fahrstraße
     let st; if (this.fahrt) { const p = this.P.at(-1); st = [{ k: p.k, d: Math.max(0, p.a + B.laenge(p.k) - this.frei), mal: 0 }]; } else st = this.starts(true);
-    if (hart) this.lt.zaehlen(this); const w = B.suchen(st, this.halteplatz(this.fahrt ? this.i : this.i + 1), h, hart, k => belegt(k) ? (B.G.kanten[k >> 1].laenge < 900 ? 2500 : 300) : 0); if (!w) return false;
-    if (w.weg[0] !== st[0].k) this.wenden(); this.R = w.weg.slice(1); this.ziel = { k: w.weg.at(-1), u: w.u }; this.zielS = undefined; if (!this.R.length) this.zielS = this.P.at(-1).a + w.u; return true;
+    if (hart) this.lt.zaehlen(this); const w = this.suchen(st, this.halteplatz(this.fahrt ? this.i : this.i + 1), h, hart, k => belegt(k) ? (B.G.kanten[k >> 1].laenge < 900 ? 2500 : 300) : 0); if (!w) return false;
+    if (w.weg[0] !== st[0].k) this.wenden(); this.R = w.weg.slice(1); this.ziel = { k: w.weg.at(-1), u: w.u }; this.zielS = undefined; if (!this.R.length) { const z = this.P.at(-1).a + w.u; if (z <= this.frei + 1 && z >= this.s - 0.1) this.zielS = Math.min(z, this.frei); } return true; // sonst muss erst noch der Rest des letzten Gleises gestellt werden
   }
 
   /** Haltegleise am i-ten Halt, von denen es auch weitergeht: Stumpfgleise in einem Durchgangsbahnhof fallen weg. */
   halteplatz(i) {
     const B = this.bahn, q = ((i % this.n) + this.n) % this.n; if (this.platzNr !== B.nr) { this.platzNr = B.nr; this.platz = []; } if (this.platz[q]) return this.platz[q];
     const h = this.hier(q), nach = this.hier(q + 1), Z = B.ziele(h, this.schmal, this.lang), N = B.ziele(nach, this.schmal, this.lang), m = new Map(); let best = Infinity;
-    for (const [k, z] of Z) { if (B.an[k >> 1] < 2) continue; const st = [{ k, d: B.laenge(k) - z.u, mal: 0 }]; if (this.wendet(q)) { const hinten = Math.max(0, z.u - this.lang); st.push({ k: k ^ 1, d: hinten, mal: 0 }); } const w = B.suchen(st, N, nach, false); if (w) { m.set(k, { u: z.u, malus: z.malus, c: w.kosten }); best = Math.min(best, w.kosten); } }
+    for (const [k, z] of Z) { if (this.netz[k >> 1] < 2) continue; const st = [{ k, d: B.laenge(k) - z.u, mal: 0 }]; if (this.wendet(q)) { const hinten = Math.max(0, z.u - this.lang); st.push({ k: k ^ 1, d: hinten, mal: 0 }); } const w = this.suchen(st, N, nach, false); if (w) { m.set(k, { u: z.u, malus: z.malus, c: w.kosten }); best = Math.min(best, w.kosten); } }
     for (const [k, z] of m) if (z.c > best + 2500) m.delete(k); else z.malus += (z.c - best) * 0.3; return this.platz[q] = m.size ? m : Z;
   }
 
   // ---------- Fahrplan ----------
   /** Rechnet Übliche Fahrwege und Zeiten aus; false, wenn ein Halt nicht erreichbar ist. */
   planen(start) {
-    const B = this.bahn, keys = this.keys = new Set(), an = [0], ab = [0]; let t = 0, st = start; this.fehlt = null; this.meter = [];
+    const B = this.bahn, keys = this.keys = new Set(), an = [0], ab = [0]; let t = 0, st = start, ohne = 0; const strom = [], halt = []; this.fehlt = null; this.akkuFehler = null; this.meter = [];
     for (let i = 1; i <= this.n; i++) {
-      const h = this.hier(i), w = B.suchen(st, this.halteplatz(i), h, false); if (!w) { this.fehlt = [this.hier(i - 1), h]; return false; }
-      for (const k of w.weg) keys.add(k); const m = this.fahrzeit(w.weg, st.find(s => s.k === w.weg[0]).d, w.u); t += m.min; an[i] = t; this.meter[i - 1] = m.meter; t += this.wendet(i) ? this.T.wende : 0.7; ab[i] = t; const k = w.weg.at(-1), L = B.laenge(k); st = [{ k, d: L - w.u, mal: 0 }, { k: k ^ 1, d: Math.max(0, w.u - this.lang), mal: this.wendet(i) ? 0 : 3000 }]; // vereinfacht: Der Zug steht ganz auf einem Gleis
+      const h = this.hier(i), w = this.suchen(st, this.halteplatz(i), h, false); if (!w) { this.fehlt = [this.hier(i - 1), h]; return false; }
+      for (const k of w.weg) keys.add(k); const m = this.fahrzeit(w.weg, st.find(s => s.k === w.weg[0]).d, w.u); t += m.min; an[i] = t; this.meter[i - 1] = m.meter; let warte = this.wendet(i) ? this.T.wende : 0.7; if (this.T.akku) { let o = 0; w.weg.forEach((k, q) => { if (!B.draht[k >> 1]) o += q ? q === w.weg.length - 1 ? w.u : B.laenge(k) : 0; }); strom[i - 1] = o; ohne += o; halt[i % this.n] = B.draht[w.weg.at(-1) >> 1] === 1; if (halt[i % this.n]) { warte = Math.max(warte, ohne / 1000 * AKKU.jeKm * 1.12 / AKKU.stand * 60); ohne = 0; } } t += warte; ab[i] = t; const k = w.weg.at(-1), L = B.laenge(k); st = [{ k, d: L - w.u, mal: 0 }, { k: k ^ 1, d: Math.max(0, w.u - this.lang), mal: this.wendet(i) ? 0 : 3000 }]; // vereinfacht: Der Zug steht ganz auf einem Gleis
+    }
+    if (this.T.akku) { // Ladung, die an jedem Halt bis zum nächsten Halt mit Draht nötig ist
+      if (!halt.some(Boolean)) { this.fehlt = [this.hier(0), this.hier(1)]; this.akkuFehler = 'Der Akkuzug braucht an mindestens einem Halt Oberleitung zum Laden'; return false; }
+      this.bedarf = halt.map((_, i) => { let m = 0; for (let q = 0; q < this.n; q++) { m += strom[(i + q) % this.n]; if (halt[(i + q + 1) % this.n]) break; } return m / 1000 * AKKU.jeKm * 1.12 / AKKU.inhalt; }); if (Math.max(...this.bedarf) > 1 - AKKU.rest) { this.fehlt = [this.hier(0), this.hier(1)]; this.akkuFehler = `Ohne Draht sind es zu viele Kilometer am Stück, der Akku reicht für rund ${Math.round(AKKU.inhalt * 0.9 / AKKU.jeKm / 1.12 / 5) * 5} km`; return false; }
     }
     this.an = an; this.ab = ab; this.umlauf = takten(ab[this.n], this.takt); return true;
   }
@@ -136,11 +164,11 @@ export class Zug {
     if (!this.fahrt) return this.stehen(dt, min); if (!this.ziel && this.zielS === undefined) this.routen(false); const B = this.bahn, brems = this.v * this.v / 2 / BREMS;
     if (this.zielS === undefined && this.frei - this.s < brems + 500 + this.v * 6 && this.lt.darfFragen(this, dt)) { if (!this.vorruecken(brems + 2500)) { this.warte += 1; if (this.warte > 6 && this.warte % 5 < 1 && this.frei - this.s < brems + 400) { const alt = [this.R, this.ziel]; if (!this.routen(true)) [this.R, this.ziel] = alt; } } }
     // Höchsttempo: über allen Gleisen unter dem Zug und mit Bremsweg vor langsameren
-    let soll = this.T.kmh / 3.6; const t = this.s - this.lang; for (const p of this.P) { const L = B.laenge(p.k); if (p.a + L < t) continue; const v = B.tempo(p.k); if (p.a <= this.s) soll = Math.min(soll, v); else { if (p.a - this.s > brems + 200) break; soll = Math.min(soll, Math.sqrt(v * v + 2 * BREMS * (p.a - this.s))); } }
+    let soll = this.T.akku && !this.unterDraht && this.ladung <= 0.01 ? 8 : this.T.kmh / 3.6; const t = this.s - this.lang; for (const p of this.P) { const L = B.laenge(p.k); if (p.a + L < t) continue; const v = B.tempo(p.k); if (p.a <= this.s) soll = Math.min(soll, v); else { if (p.a - this.s > brems + 200) break; soll = Math.min(soll, Math.sqrt(v * v + 2 * BREMS * (p.a - this.s))); } }
     const rest = this.frei - this.s; soll = Math.min(soll, Math.sqrt(Math.max(0, 2 * BREMS * rest)));
     const p = this.P.at(-1), g = (this.bei(this.s, P0)[1] - this.bei(this.s - Math.min(60, this.lang), P1)[1]) / Math.min(60, this.lang); this.steigung = g;
     const vor = this.v; if (this.v < soll) this.v = Math.min(soll, this.v + Math.max(0.03, Math.min(this.T.a0, this.T.kraft / Math.max(1, this.v)) - g * 9.8 * 0.8) * dt); else this.v = Math.max(soll, this.v - BREMS * 1.25 * dt); this.last = klemme((this.v - vor) / dt / this.T.a0 * 0.8 + 0.2 + g * 12, 0, 1);
-    let ds = Math.min(rest, this.v * dt); if (rest < 0.08) { ds = Math.max(0, rest); this.v = 0; } this.s += ds; this.gefahren += ds; this.winkel += ds; this.loslassen(); while (this.P.length > 1 && this.P[0].a + B.laenge(this.P[0].k) < this.s - this.lang - 80) this.P.shift();
+    let ds = Math.min(rest, this.v * dt); if (rest < 0.08) { ds = Math.max(0, rest); this.v = 0; } this.s += ds; this.gefahren += ds; this.winkel += ds; if (this.T.strom) this.stromTick(dt, ds); this.loslassen(); while (this.P.length > 1 && this.P[0].a + B.laenge(this.P[0].k) < this.s - this.lang - 80) this.P.shift();
     if (this.zielS !== undefined && this.zielS - this.s < 0.06) this.ankommen(min); else this.text = this.v > 0.1 ? `Fährt nach ${this.hier().name}` : this.vorn > 0 ? `Wartet auf ${this.lt.zug(this.vorn)?.name ?? 'freies Gleis'}` : this.vorn < 0 ? 'Lässt einen Gegenzug vorbei' : 'Hält vor Signal';
   }
   ankommen(min) {
@@ -149,8 +177,8 @@ export class Zug {
     this.abMin = Math.max(this.soll(), min + (this.wendet(this.i) ? Math.min(this.T.wende, 4) : 0.6)); this.lt.fahrgaeste(this, min); this.warte = 0; this.fragt = 0; if (this.T.dampf && this.wendet(this.i)) this.umsetzen(); const F = this.wendet(this.i) && this.lt.folgeGut?.get(this.gruppe), j = F ? F.indexOf(this) : -1; if (j >= 0) F.push(...F.splice(j, 1));
   }
   stehen(dt, min) {
-    const h = this.hier(); if (this.umweg) return this.umsetzTick(dt); if (this.steht) { this.text = 'Angehalten in ' + h.name; return; } if (this.fehlt) { this.text = `Kein Gleis von ${this.fehlt[0].name} nach ${this.fehlt[1].name}`; if ((this.fragt = (this.fragt ?? 0) + dt) > 60) { this.fragt = 0; this.lt.planen(this); } return; }
-    if (min < this.abMin) { this.text = `Steht in ${h.name}`; return; } if (!this.lt.darfFragen(this, dt)) return;
+    const h = this.hier(); if (this.umweg) return this.umsetzTick(dt); if (this.T.strom) this.stromTick(dt, 0); if (this.steht) { this.text = 'Angehalten in ' + h.name; return; } if (this.fehlt) { this.text = this.akkuFehler ?? `Kein Gleis von ${this.fehlt[0].name} nach ${this.fehlt[1].name}`; if ((this.fragt = (this.fragt ?? 0) + dt) > 60) { this.fragt = 0; this.lt.planen(this); } return; }
+    if (min < this.abMin) { this.text = `Steht in ${h.name}`; return; } if (this.laedt()) { this.text = `Lädt in ${h.name}`; return; } if (!this.lt.darfFragen(this, dt)) return;
     if (this.i === 0) this.lt.fahrgaeste(this, min, true); this.warte++;
     if (!this.routen(this.warte > 3)) { if (this.warte > 3) this.routen(false); if (!this.ziel) { this.text = `Kein Weg nach ${this.hier(this.i + 1).name}`; return; } }
     if (this.vorruecken(1500)) { this.fahrt = true; this.i++; this.text = `Fährt nach ${this.hier().name}`; this.lt.abfahrt(this); } else { this.text = this.vorn > 0 ? `Wartet in ${h.name} auf ${this.lt.zug(this.vorn)?.name ?? 'freies Gleis'}` : `Wartet in ${h.name} auf einen Gegenzug`; }
@@ -167,15 +195,17 @@ export class Leitung {
   // ---------- Kaufen, planen ----------
   planen(z) { const st = z.starts(true); const war = z.i; if (war) { const Z = z.halteplatz(0), l = []; for (const [k, q] of Z) l.push({ k, d: this.bahn.laenge(k) - q.u, mal: q.malus }, { k: k ^ 1, d: Math.max(0, q.u - z.lang), mal: q.malus }); const ok = z.planen(l); this.gruppen(); return ok; } const ok = z.planen(st); this.gruppen(); return ok; }
   /** Stellt einen neuen Zug an seinem ersten Halt auf ein freies Bahnsteiggleis; null, wenn keines frei ist. */
-  neu(typ, halte, takt, min, name) {
-    const T = TYPEN[typ], B = this.bahn, z = new Zug(this, { typ, id: this.naechste, name: name ?? `${T.kurz} Nr. ${this.naechste}`, halte, takt }); let frei = 0;
-    const l = [...z.halteplatz(0)].filter(([k]) => B.an[k >> 1] === 2).sort((a, b) => a[1].malus - b[1].malus); if (!l.length) return { fehler: 'In ' + halte[0].name + ' ist kein Bahnsteiggleis in Betrieb' };
-    for (const [k, q] of l) { const P = [{ k, a: 0 }]; let hinten = q.u; while (hinten < T.lang) { const w = B.weiter(P[0].k ^ 1).filter(f => B.an[f >> 1] === 2); if (!w.length) break; const L = B.laenge(w[0]); P.unshift({ k: w[0] ^ 1, a: P[0].a - L }); hinten += L; } if (hinten < T.lang) continue; z.P = P; z.s = q.u; if (!z.kannStehen()) continue; frei++; if (z.planen(z.starts(true))) break; }
-    if (!frei) return { fehler: `In ${halte[0].name} ist kein Gleis frei` }; if (z.fehlt || !z.ab) return { fehler: `Von ${z.fehlt?.[0].name} nach ${z.fehlt?.[1].name} fehlt eine Strecke in Betrieb` };
+  neu(typ, halte, takt, min, name, linie) {
+    const T = TYPEN[typ], B = this.bahn, z = new Zug(this, { typ, id: this.naechste, name: name ?? `${linie ?? T.kurz} Nr. ${this.naechste}`, halte, takt, linie }); let frei = 0;
+    const l = [...z.halteplatz(0)].filter(([k]) => z.netz[k >> 1] === 2).sort((a, b) => a[1].malus - b[1].malus); if (!l.length) return { fehler: 'In ' + halte[0].name + (T.strom && !T.akku ? ' hängt keine Oberleitung über einem Bahnsteiggleis' : ' ist kein Bahnsteiggleis in Betrieb') };
+    for (const [k, q] of l) { const P = [{ k, a: 0 }]; let hinten = q.u; while (hinten < T.lang) { const w = B.weiter(P[0].k ^ 1).filter(f => z.netz[f >> 1] === 2); if (!w.length) break; const L = B.laenge(w[0]); P.unshift({ k: w[0] ^ 1, a: P[0].a - L }); hinten += L; } if (hinten < T.lang) continue; z.P = P; z.s = q.u; if (!z.kannStehen()) continue; frei++; if (z.planen(z.starts(true))) break; }
+    if (!frei) return { fehler: `In ${halte[0].name} ist kein Gleis frei` }; if (z.fehlt || !z.ab) return { fehler: z.akkuFehler ?? `Von ${z.fehlt?.[0].name} nach ${z.fehlt?.[1].name} fehlt eine ${T.strom && !T.akku ? 'Strecke mit Oberleitung' : 'Strecke in Betrieb'}` };
     z.basis = this.versatz(z, min); z.abMin = z.basis; this.naechste++; this.zuege.push(z); z.platzNehmen(); this.gruppen(); if (!this.allesSicher(z)) { this.weg(z); return { fehler: 'Dafür sind auf dieser Strecke zu wenige Ausweichgleise frei' }; } return { z };
   }
   /** Abfahrt im Takt; weitere Züge derselben Linie fahren versetzt. */
   versatz(z, min) { const t = z.takt; let b = takten(min + 1.5, Math.min(t, 30)); const linie = this.zuege.filter(q => q !== z && q.halte.length === z.halte.length && q.halte.every((h, i) => h === z.halte[i])); for (let i = 0; i < 12 && linie.some(q => Math.abs((((b - q.basis) % q.umlauf) + q.umlauf + q.umlauf / 2) % q.umlauf - q.umlauf / 2) < t - 0.5); i++) b += Math.min(t, 30); return b; }
+  /** Neuer Fahrdraht: Wege und Fahrpläne neu rechnen. */
+  netzNeu() { for (const z of this.zuege) if (z.fehlt || z.T.strom) this.planen(z); this.nr++; }
   /** Steht oder fährt gerade jemand auf diesen Gleisen? */
   belegt(E) { return this.zuege.some(z => z.P.some(p => E.has(p.k >> 1))); }
   /** Nach einem Umbau: Fahrstraßen wieder belegen, Wege über geänderte Gleise neu suchen. */
@@ -223,12 +253,12 @@ export class Leitung {
   starten(z, l, i, am) { const B = this.bahn, k = l.keys.at(-1), st = [{ k, d: B.laenge(k) - l.u, mal: 0 }]; if (am) st.push({ k: l.keys[0] ^ 1, d: l.hinten, mal: z.wendet(i - 1) ? 0 : 3000 }); return st; }
   /** Lage des Zugs nach einem gedachten Lauf entlang weg bis u Meter in den letzten Lauf hinein. */
   nachher(z, l, weg, u) { const B = this.bahn, um = weg[0] !== l.keys.at(-1), vorn = um ? [...l.keys].reverse().map(k => k ^ 1) : l.keys, K = [...vorn, ...weg.slice(1)], P = []; let a = 0; for (const k of K) { P.push({ k, a }); a += B.laenge(k); } return z.lage(P, P.at(-1).a + u); }
-  gedacht(z, l, i, am) { const B = this.bahn, h = z.hier(i), w = B.suchen(this.starten(z, l, i, am), z.halteplatz(i), h, true); this.letzter = w?.weg; return w && this.nachher(z, l, w.weg, w.u); }
+  gedacht(z, l, i, am) { const B = this.bahn, h = z.hier(i), w = z.suchen(this.starten(z, l, i, am), z.halteplatz(i), h, true); this.letzter = w?.weg; return w && this.nachher(z, l, w.weg, w.u); }
   /** Plätze auf dem Weg zur Endstation, an denen z warten könnte (vor Weichen und an Halten), die weitesten zuerst. */
   ausweichen(z, l0, setze) {
     const B = this.bahn, aus = []; let l = l0, i = l.da ? l.i + 1 : l.i, am = l.da || l.stand; setze(l0, -1);
     for (let n = 0; n < z.n; n++) {
-      const w = B.suchen(this.starten(z, l, i, am), z.halteplatz(i), z.hier(i), false); if (!w || B.versperrt({ k: w.weg[0], d: w.weg[0] === l.keys.at(-1) ? B.laenge(w.weg[0]) - l.u : l.hinten })) break; let zu = false;
+      const w = z.suchen(this.starten(z, l, i, am), z.halteplatz(i), z.hier(i), false); if (!w || B.versperrt({ k: w.weg[0], d: w.weg[0] === l.keys.at(-1) ? B.laenge(w.weg[0]) - l.u : l.hinten })) break; let zu = false;
       for (let q = 1; q < w.weg.length; q++) { const k = w.weg[q]; if (B.kb[k >> 1] || B.nb[B.anfang(k)]) { zu = true; break; } const L = B.laenge(k), u = L - B.abstand(k); if (q === w.weg.length - 1 || L < 40 || u < 10 || !B.weiche(B.ende(k))) continue; const p = this.nachher(z, l, w.weg.slice(0, q + 1), u); if (p) aus.unshift({ ...p, i, da: false, stand: false }); }
       if (zu) { const h = this.gedacht(z, l, i, am); if (!h) break; aus.unshift({ ...h, i, da: true }); if (z.wendet(i)) break; l = h; } else { const p = this.nachher(z, l, w.weg, w.u); aus.unshift({ ...p, i, da: true }); if (z.wendet(i)) break; l = p; } am = true; i++;
     }
@@ -251,7 +281,7 @@ export class Leitung {
     for (const q of d.zuege ?? []) {
       const halte = q.halte.map(n => N.get(n)); if (!TYPEN[q.typ] || halte.some(h => !h)) continue;
       if (passt) { const z = new Zug(this, { ...q, halte }); this.zuege.push(z); z.platzNehmen(); const R = z.R, ziel = z.ziel; z.R = R; z.ziel = ziel; if (q.fahrt) { z.wieder(q.frei); if (Math.abs(z.frei - q.frei) < 1) z.frei = q.frei; } }
-      else { const r = this.neu(q.typ, halte, q.takt, this.sp.minute, q.name); if (r.z) Object.assign(r.z, { verdient: q.verdient ?? 0, gefahren: q.gefahren ?? 0, steht: q.steht }); }
+      else { const r = this.neu(q.typ, halte, q.takt, this.sp.minute, q.name, q.linie); if (r.z) Object.assign(r.z, { verdient: q.verdient ?? 0, gefahren: q.gefahren ?? 0, steht: q.steht, ladung: q.ladung ?? 1 }); }
     }
     for (const q of d.zuege ?? []) if (passt && q.umweg !== undefined) { const z = this.zug(q.id); if (z && !z.umsetzen(q.umweg)) z.wenden(); }
     for (const z of this.zuege) this.planen(z); for (const q of d.zuege ?? []) { const z = passt && this.zug(q.id); if (z && Math.abs(z.frei - q.frei) < 1) z.frei = q.frei; } this.naechste = Math.max(this.naechste, ...this.zuege.map(z => z.id + 1), 1);

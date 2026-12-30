@@ -32,7 +32,7 @@ export class Gleise {
   tunnelPruefen(erde) {
     const neu = new Set(); for (const e of this.kanten) if (e.tunnel && !neu.has(e)) {
       const l = [e]; neu.add(e); let meter = 0, tief = 0; for (let q = 0; q < l.length; q++) { const k = l[q]; meter = Math.max(meter, k.laenge + (q ? l[0].laenge : 0)); for (let i = k.von; i <= k.bis; i++) tief = Math.max(tief, erde.grund(this.X[i], this.Z[i]) - this.Y[i]); for (const n of [k.a, k.b]) for (const [m] of this.knoten[n].arme) { const f = this.kanten[m]; if (f.tunnel && !neu.has(f)) { neu.add(f); l.push(f); } } }
-      if (l.length < 4 && (meter < 160 && tief < 4 || meter < 60 && tief < 7)) for (const k of l) k.tunnel = false;
+      if (tief < 3.2 || l.length < 4 && (meter < 160 && tief < 4.7 || meter < 60 && tief < 7)) for (const k of l) k.tunnel = false;
     }
   }
 

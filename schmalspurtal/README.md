@@ -15,9 +15,14 @@ Eisenbahnspiel fürs iPhone auf der echten Karte von Sachsen. three.js 0.188, l�
 - Normalspur und 750 mm sind getrennte Netze. Güterverkehr folgt später.
 - Spielstand ab Version 3 mit Strecken und Zügen; Stände der Versionen 1 und 2 werden weiter geladen.
 
+## Oberleitung und Elektrozüge (Etappe 3)
+
+- `oberleitung.js`: Masten, Ausleger, Querträger, Tragseil, Hänger und Fahrdraht auf 5,30 m. Welche Gleise Draht haben, stammt aus OpenStreetMap; Abschnitte ohne Draht lassen sich elektrifizieren (`stromPlan` in `bahn.js`).
+- Elektrozüge ohne Akku suchen ihren Fahrweg nur auf Gleisen mit Draht. Akkuzüge rechnen vor der Abfahrt mit 840 kWh Inhalt und einer Reserve und laden unter Draht. Verbrauch, Ladeleistung und Preise sind Spielwerte.
+
 ## Fahrzeuge
 
-Alle Fahrzeuge sind in `fahrzeuge.js` selbst im Code modelliert, an Vorbilder angelehnt und ohne Logos oder Schriftzüge: Diesellok nach Siemens ER20 (Baureihe 223), Reichsbahn-Abteilwagen mit Steuerwagen, rote Doppelstockwagen mit Steuerwagen, 750-mm-Dampflok nach Baureihe 99.77-79 mit Schmalspurwagen. Texturen entstehen im Code.
+Alle Fahrzeuge sind in `fahrzeuge.js` selbst im Code modelliert, an Vorbilder angelehnt und ohne Logos oder Schriftzüge: Diesellok nach Siemens ER20 (Baureihe 223), Reichsbahn-Abteilwagen mit Steuerwagen, rote Doppelstockwagen mit Steuerwagen, 750-mm-Dampflok nach Baureihe 99.77-79 mit Schmalspurwagen, elektrische Triebzüge nach Baureihe 1440 (Drei- und Fünfteiler) und 1440.4 mit Akku. Texturen entstehen im Code.
 
 ## Maßstab
 

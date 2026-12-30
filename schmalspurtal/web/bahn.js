@@ -4,10 +4,10 @@ import { klemme } from './form.js';
 import { ketten, ausbauen } from './zweitgleis.js';
 
 const FAKTOR = [1, 1, 1.25, 3, 4, 1.15, 2.5], TEIL = 1500; // Streckengleise sind in Blöcke von etwa 1,5 km geteilt
-export const PREIS = { schmal: 1500, eins: 2500, zwei: 4000, ausbau: 9000 }; // je km
+export const PREIS = { schmal: 1500, eins: 2500, zwei: 4000, ausbau: 9000, draht: 6000, drahtZwei: 10000 }; // je km
 export class Bahn {
   constructor(land, gleise, strecken) {
-    this.land = land; this.G = gleise; this.S = strecken; this.steigGitter = new Map(); for (const b of land.bauten) if (b.art === 0) this.steigDazu(b); this.besitz = []; this.zwei = []; this.haltGleise = new Map(); this.aufbauen(); this.zuordnen(); this.menschen(); this.betriebNeu();
+    this.land = land; this.G = gleise; this.S = strecken; this.steigGitter = new Map(); for (const b of land.bauten) if (b.art === 0) this.steigDazu(b); this.besitz = []; this.zwei = []; this.strom = []; this.haltGleise = new Map(); this.aufbauen(); this.zuordnen(); this.menschen(); this.betriebNeu();
   }
   // ---------- Netz ----------
   aufbauen() {
@@ -61,6 +61,8 @@ export class Bahn {
     const H = new Map(); for (const h of this.S.halte) { const k = key(Math.floor(h.x / 1000), Math.floor(h.z / 1000)); let l = H.get(k); if (!l) H.set(k, l = []); l.push(h); }
     const n = G.kanten.length; this.zuK = new Int32Array(n).fill(-1); this.zuH = new Int32Array(n).fill(-1);
     for (const e of G.kanten) { const m = (e.von + e.bis) >> 1, x = (G.X[m] + G.X[Math.min(e.bis, m + 1)]) / 2, z = (G.Z[m] + G.Z[Math.min(e.bis, m + 1)]) / 2, schmal = e.spur < 1.3; this.zuK[e.id] = nah(x, z, schmal); let d = e.kl < 2 ? 450 : 1000; const u = Math.floor(x / 1000), v = Math.floor(z / 1000); for (let p = -1; p <= 1; p++) for (let q = -1; q <= 1; q++) for (const h of H.get(key(u + p, v + q)) ?? []) { if (schmal ? h.schmal === 0 : h.schmal === 1) continue; const w = Math.hypot(h.x - x, h.z - z); if (w < d) { d = w; this.zuH[e.id] = h.id; } } }
+    // Oberleitung je Streckenabschnitt aus den Gleisen selbst
+    const da = new Float64Array(this.S.kanten.length), alle = new Float64Array(this.S.kanten.length); for (const e of G.kanten) if (e.kl < 2 && this.zuK[e.id] >= 0) { alle[this.zuK[e.id]] += e.laenge; if (e.draht) da[this.zuK[e.id]] += e.laenge; } for (const k of this.S.kanten) if (alle[k.id] > 30) { k.draht = da[k.id] > alle[k.id] * 0.5; k.ohne = k.draht && alle[k.id] - da[k.id] > 60 ? alle[k.id] - da[k.id] : 0; }
   }
   /** Stand eines Streckenabschnitts: 0 fremd, 1 im Bau, 2 in Betrieb. */
   standVon(id) { return this.kStand[id]; }
@@ -71,7 +73,23 @@ export class Bahn {
     for (const b of this.besitz) { const s = b.fertig ? 2 : 1; for (const i of b.ids) { K[i] = Math.max(K[i], s); } for (const n of [b.a, b.b]) H[b.schmal ? 1 : 0][n.id] = Math.max(H[b.schmal ? 1 : 0][n.id], s); for (const e of b.wege ??= this.wege(b.a, b.b, b.schmal)) an[e] = Math.max(an[e], s); }
     for (const e of G.kanten) { const s = Math.max(this.zuK[e.id] >= 0 ? K[this.zuK[e.id]] : 0, this.zuH[e.id] >= 0 ? H[e.spur < 1.3 ? 1 : 0][this.zuH[e.id]] : 0); if (s > an[e.id]) an[e.id] = s; }
     for (const p of this.zwei) for (const e of p.neu ?? []) an[e] = Math.max(an[e], p.fertig ? 2 : 1);
-    this.an = an; this.hStand = H; this.nr = (this.nr ?? 0) + 1;
+    this.an = an; this.hStand = H; this.drahtNeu(); this.nr = (this.nr ?? 0) + 1;
+  }
+  // ---------- Oberleitung ----------
+  /** Welche Gleise einen Fahrdraht haben: die echten aus der Karte und die vom Spieler elektrifizierten. Benutzbar ist er nur, wo die Strecke in Betrieb ist. */
+  drahtNeu() {
+    const G = this.G, D = this.draht = new Uint8Array(G.kanten.length), gut = e => e.spur > 1.3 && e.kl !== 3 && e.kl !== 4 && e.kl !== 6; for (const e of G.kanten) if (e.draht && e.spur > 1.3) D[e.id] = 1;
+    for (const q of this.strom) { if (!q.fertig) continue; const I = new Set(q.ids ??= this.S.weg(q.a, q.b)?.weg.map(([k]) => k) ?? []); for (const e of G.kanten) if (gut(e) && (I.has(this.zuK[e.id]) || this.zuH[e.id] === q.a.id || this.zuH[e.id] === q.b.id)) D[e.id] = 1; for (const e of q.wege ??= this.wege(q.a, q.b, false)) if (gut(G.kanten[e])) D[e] = 1; }
+    // Lücken von einem Gleisstück schließen
+    for (const e of G.kanten) if (!D[e.id] && gut(e) && e.laenge < 500 && this.weiter(e.id * 2 + 1).some(k => D[k >> 1]) && this.weiter(e.id * 2).some(k => D[k >> 1])) D[e.id] = 2; for (let i = 0; i < D.length; i++) if (D[i]) D[i] = 1;
+    const E = this.anStrom = new Uint8Array(this.an); for (let i = 0; i < E.length; i++) if (!D[i]) E[i] = 0;
+  }
+  /** Hat dieser Streckenabschnitt Oberleitung? */
+  drahtS(e) { return e.draht || this.strom.some(q => q.fertig && q.ids?.includes(e.id)); }
+  /** Was es kostet, einen Abschnitt zu elektrifizieren; null, wenn dort schon Draht hängt oder gebaut wird. */
+  stromPlan(q) { // nur eigene Strecke ohne Draht; Stücke, die sich zwei Abschnitte teilen, zählen einmal, einzelne Gleise ohne Draht neben elektrischen nach Länge
+    if (q.schmal) return null; const hat = new Set(this.strom.flatMap(s => s.ids ?? [])), ids = q.ids.filter(i => (!this.S.kanten[i].draht || this.S.kanten[i].ohne) && !hat.has(i) && this.kStand[i] === 2); let p = 0, m = 0;
+    for (const i of ids) { const k = this.S.kanten[i], l = k.draht ? k.ohne : k.meter; m += l; p += l / 1000 * (!k.draht && k.gleise > 1 ? PREIS.drahtZwei : PREIS.draht); } return m ? { a: q.a, b: q.b, ids, meter: m, preis: Math.max(500, Math.round(p / 100) * 100) } : null;
   }
   /** Alle Gleise auf den üblichen Fahrwegen zwischen zwei Bahnhöfen, damit ein gekaufter Abschnitt wirklich befahrbar ist. */
   wege(a, b, schmal) { const s = new Set(), spur = schmal ? 0.75 : 1.435; for (const [x, y] of [[a, b], [b, a]]) for (const [e] of this.G.weg(x, y, spur)?.weg ?? []) s.add(e); return [...s]; }
@@ -101,8 +119,8 @@ export class Bahn {
 
   // ---------- Wegsuche ----------
   /** Weg von einem der Läufe starts [{ k, d }] (d: Rest bis zum Laufende) zu einem Ziel. hart(k) sperrt, weich(k) verteuert. Liefert [Läufe ab dem Startlauf]. */
-  suchen(starts, ziele, h, hart, weich = null, grenze = Infinity) {
-    const g = this.g, vor = this.vor, N = this.benutzt; for (const k of N) g[k] = Infinity; N.length = 0; const H = [], K = this.G.knoten, an = this.an;
+  suchen(starts, ziele, h, hart, weich = null, grenze = Infinity, netz = this.an) {
+    const g = this.g, vor = this.vor, N = this.benutzt; for (const k of N) g[k] = Infinity; N.length = 0; const H = [], K = this.G.knoten, an = netz;
     const rein = (k, d, v) => { if (d >= g[k]) return; if (g[k] === Infinity) N.push(k); g[k] = d; vor[k] = v; const n = K[this.ende(k)]; let i = H.length; H.push([d + Math.hypot(n.x - h.x, n.z - h.z) * 0.99, k, d]); while (i) { const p = (i - 1) >> 1; if (H[p][0] <= H[i][0]) break; [H[p], H[i]] = [H[i], H[p]]; i = p; } };
     const raus = () => { const t = H[0], l = H.pop(); if (H.length) { H[0] = l; let i = 0; for (;;) { let c = i * 2 + 1; if (c >= H.length) break; if (c + 1 < H.length && H[c + 1][0] < H[c][0]) c++; if (H[i][0] <= H[c][0]) break; [H[c], H[i]] = [H[i], H[c]]; i = c; } } return t; };
     let best = Infinity, bk = -1, zahl = 0;

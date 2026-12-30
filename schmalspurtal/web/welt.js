@@ -39,12 +39,12 @@ export class Welt {
   }
   grundFeld(f) { for (let b = 0, k = 0; b < M; b++) for (let a = 0; a < M; a++, k++) f.basis[k] = this.erde.grund((f.i * KANTE + a - 1) * ZELLE, (f.j * KANTE + b - 1) * ZELLE); }
   gleisFeld(f) { this.anGleise(f.basis, f.hoehen, f.naehe, f.i * FELD - ZELLE, f.j * FELD - ZELLE, ZELLE); }
-  /** Passt Höhen an Gleise an: Dämme und Einschnitte mit Böschung; auf Brücken und in Tunneln bleibt der Boden, wie er ist. */
+  /** Passt Höhen an Gleise an: Dämme und Einschnitte mit Böschung; auf Brücken und in Tunneln bleibt der Boden, wie er ist, außer eine Brücke läge im Boden. */
   anGleise(basis, aus, naehe, x0, z0, s) {
     naehe.fill(99); aus.set(basis); const G = this.gleise; if (!G) return;
     const R = Math.max(26, s * 1.7), innen = Math.max(3.4, s * 0.75), x1 = x0 + s * (M - 1), z1 = z0 + s * (M - 1), sink = s > ZELLE ? 0.75 + s * 0.05 : 0.66, schritt = Math.max(24, s * 3), r = Math.min(R, 26 + s) / s; let ziel = null;
     for (const i of G.im(x0 - R, z0 - R, x1 + R, z1 + R)) {
-      const e = G.kanten[G.wem[i]]; if (e.bruecke || e.tunnel || s > 20 && e.kl > 1) continue; const ax = G.X[i], az = G.Z[i], dx = G.X[i + 1] - ax, dz = G.Z[i + 1] - az, l = Math.hypot(dx, dz), n = Math.max(1, Math.ceil(l / schritt)), ay = G.Y[i], dy = G.Y[i + 1] - ay; ziel ??= new Float32Array(M * M);
+      const e = G.kanten[G.wem[i]]; if (e.tunnel || s > 20 && e.kl > 1) continue; const ax = G.X[i], az = G.Z[i]; if (e.bruecke && this.erde.grund((ax + G.X[i + 1]) / 2, (az + G.Z[i + 1]) / 2) < (G.Y[i] + G.Y[i + 1]) / 2 - 1.1) continue; const dx = G.X[i + 1] - ax, dz = G.Z[i + 1] - az, l = Math.hypot(dx, dz), n = Math.max(1, Math.ceil(l / schritt)), ay = G.Y[i], dy = G.Y[i + 1] - ay; ziel ??= new Float32Array(M * M);
       for (let q = 0; q < n; q++) { // Abstand zu Teilstrecken statt zu Punkten, sonst wird der Schotterrand wellig
         const ta = q / n, tb = (q + 1) / n, px = ax + dx * ta, pz = az + dz * ta, ex = dx / n, ez = dz / n, ee = ex * ex + ez * ez || 1, fx = (px - x0) / s, fz = (pz - z0) / s, gx = fx + ex / s, gz = fz + ez / s;
         const a0 = Math.max(0, Math.ceil(Math.min(fx, gx) - r)), a1 = Math.min(M - 1, Math.floor(Math.max(fx, gx) + r)), b0 = Math.max(0, Math.ceil(Math.min(fz, gz) - r)), b1 = Math.min(M - 1, Math.floor(Math.max(fz, gz) + r));
