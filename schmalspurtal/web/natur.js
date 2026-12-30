@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { zufall, misch, weich, zusammen } from './form.js';
 import { gemeinsam, stoff, uni, vertreten } from './stoffe.js';
 import { Form } from './form.js';
+import { DECKE } from './erde.js';
 
 const Z = 256, SPALTEN = 4, ZEILEN = 2;
 const FELD = { fichte: 0, buche: 1, birke: 2, kiefer: 3, busch: 4, gras: 5, blume: 6, rinde: 7 };
@@ -169,19 +170,19 @@ export class Natur {
       if (n === 'stein') this.netze[n][0].layers.set(1); else gruppe.add(vertreten(this.netze[n][0], form[n][1]));
     }
   }
-  /** Lässt auf einem Feld Pflanzen und Steine wachsen; der Seed bestimmt, wo. */
+  /** Lässt auf einem Feld Pflanzen und Steine wachsen; Wald steht dort, wo er in Wirklichkeit steht. */
   saeen(f) {
     const W = this.welt, E = W.erde, T = 4.35, n = 23, l = Object.fromEntries(ALLE.map(a => [a, []]));
     for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
-      const a = f.i * n + i, b = f.j * n + j, p = E.wurf(a, b, 20), x = f.i * 100 + (i + 0.1 + E.wurf(a, b, 21) * 0.8) * T, z = f.j * 100 + (j + 0.1 + E.wurf(a, b, 22) * 0.8) * T, h = E.grund(x, z);
-      if (h < 1.1 || h > 66) continue;
-      const D = E.wald(x, z), g = 0.6 + E.wurf(a, b, 23) * 0.8, d = E.wurf(a, b, 24) * 6;
-      if (h > 1.7 && p < D * 0.5 * (h > 50 ? 0.5 : 1) + 0.013) {
-        if (W.gerodet(x, z)) continue;
-        const aus = E.regionen(x, z), w = E.w, nadel = h > 20 || E.rausch(x / 60, z / 60 + 70) > 0.5 - aus * (w[3] * 0.3 + w[2] * 0.14 - w[4] * 0.14 - w[0] * 0.12), q = E.wurf(a, b, 25);
-        l[nadel ? (q < 0.42 ? 'fichte' : q < 0.82 ? 'fichte2' : 'kiefer') : q < 0.62 - w[4] * aus * 0.3 ? 'buche' : 'birke'].push(x, z, 0.72 + g * 0.42 - weich(34, 62, h) * 0.35, d);
-      } else if (p > 0.93 && E.rausch(x / 30 + 12, z / 30 + 44) > 0.42 && !W.gerodet(x, z)) l.busch.push(x, z, g, d);
-      else if (p > 0.905 && p < 0.92 + weich(20, 40, h) * 0.02 && !W.gerodet(x, z)) l.stein.push(x, z, g * (0.5 + E.wurf(a, b, 26) * 1.3), d);
+      const a = f.i * n + i, b = f.j * n + j, p = E.wurf(a, b, 20), x = f.i * 100 + (i + 0.1 + E.wurf(a, b, 21) * 0.8) * T, z = f.j * 100 + (j + 0.1 + E.wurf(a, b, 22) * 0.8) * T, was = E.decke(x, z);
+      const g = 0.6 + E.wurf(a, b, 23) * 0.8, d = E.wurf(a, b, 24) * 6, dicht = was === DECKE.wald ? 0.52 : was === DECKE.ort ? 0.1 : was === DECKE.heide ? 0.06 : was === DECKE.feld ? 0.012 : was === DECKE.werk ? 0.02 : 0.004;
+      if (p < dicht) {
+        if (E.trocken(x, z) < 2.5 || W.haeuser.steht(f, x, z, 5.5) || W.trassen?.nah(x, z, 7)) continue;
+        // Erzgebirge und Elbsandstein: Fichten; Lausitz und Dübener Heide: Kiefern auf Sand; sonst Laubwald
+        const h = E.raster(x, z), berg = weich(62, 105, h), sand = weich(44, 30, h) * weich(-9500, -3500, x) * 0.75, q = E.wurf(a, b, 25), m = E.rausch(x / 60, z / 60 + 70), nadel = was === DECKE.wald && m > 0.62 - berg * 0.55 - sand * 0.45;
+        l[nadel ? (q < sand * 0.9 ? 'kiefer' : q < 0.55 ? 'fichte' : 'fichte2') : q < 0.68 ? 'buche' : 'birke'].push(x, z, (0.72 + g * 0.42) * (was === DECKE.ort ? 0.72 : 1), d);
+      } else if (p > 0.955 && was !== DECKE.werk && was !== DECKE.tagebau && E.rausch(x / 30 + 12, z / 30 + 44) > 0.42 && E.trocken(x, z) > 1 && !W.haeuser.steht(f, x, z, 3) && !W.trassen?.nah(x, z, 5)) l.busch.push(x, z, g, d);
+      else if (p > 0.95 && p < (was === DECKE.wald && E.raster(x, z) > 40 ? 0.965 : 0.952) && !W.haeuser.steht(f, x, z, 3) && !W.trassen?.nah(x, z, 4)) l.stein.push(x, z, g * (0.5 + E.wurf(a, b, 26) * 1.3), d);
     }
     f.pflanzen = {};
     for (const a of ALLE) { const L = l[a], k = L.length / 4; if (k) f.pflanzen[a] = { L: new Float32Array(L), M: new Float32Array(k * 16), n: k }; }
@@ -192,7 +193,7 @@ export class Natur {
   stellen(f) {
     const o = new THREE.Object3D(), W = this.welt;
     for (const [a, q] of Object.entries(f.pflanzen)) for (let i = 0; i < q.n; i++) {
-      const x = q.L[i * 4], z = q.L[i * 4 + 1], g = q.L[i * 4 + 2], d = q.L[i * 4 + 3], y = W.hoehe(x, z), da = W.naeheBei(x, z) >= 5.6 && y > 0.5;
+      const x = q.L[i * 4], z = q.L[i * 4 + 1], g = q.L[i * 4 + 2], d = q.L[i * 4 + 3], y = W.hoehe(x, z), da = W.naeheBei(x, z) >= 5.6;
       if (a === 'stein') { o.position.set(x, y - 0.1 * g, z); o.rotation.set(d, d * 3, 0); o.scale.setScalar(g); } else { o.position.set(x, y - 0.1, z); o.rotation.set((d % 0.1) - 0.05, d, 0); o.scale.set(g, g * (0.92 + (d % 0.17)), g); }
       o.updateMatrix(); o.matrix.toArray(q.M, i * 16); q.M[i * 16 + 15] = da ? 1 : 0;
     }

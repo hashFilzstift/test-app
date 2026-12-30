@@ -22,9 +22,10 @@ struct SpielAnsicht: UIViewControllerRepresentable {
 /// Zeigt das Spiel und bewahrt den Spielstand als Datei auf.
 final class SpielController: UIViewController, WKScriptMessageHandler, WKNavigationDelegate {
     private var web: WKWebView!
-    private let datei = FileManager.default
-        .urls(for: .documentDirectory, in: .userDomainMask)[0]
-        .appendingPathComponent("spielstand.json")
+    private static let ordner = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+    private let datei = SpielController.ordner.appendingPathComponent("sachsen.json")
+    /// Stand des früheren Spielmodus. Er wird nur auf Vorhandensein geprüft, nie gelesen, geändert oder gelöscht.
+    private let alterStand = SpielController.ordner.appendingPathComponent("spielstand.json")
 
     override func loadView() {
         let einstellungen = WKWebViewConfiguration()
@@ -58,6 +59,9 @@ final class SpielController: UIViewController, WKScriptMessageHandler, WKNavigat
                 injectionTime: .atDocumentStart,
                 forMainFrameOnly: true
             ))
+        }
+        if FileManager.default.fileExists(atPath: alterStand.path) {
+            inhalt.addUserScript(WKUserScript(source: "window.ALTER_STAND = true;", injectionTime: .atDocumentStart, forMainFrameOnly: true))
         }
         guard let ordner = Bundle.main.url(forResource: "Web", withExtension: nil) else { return }
         web.loadFileURL(ordner.appendingPathComponent("index.html"), allowingReadAccessTo: ordner)

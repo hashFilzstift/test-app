@@ -5,15 +5,15 @@ import { stoff } from './stoffe.js';
 
 const RAHMEN = '#ece7da', GLASF = '#28323a';
 // Der Rotanteil einer Scheibe legt fest, ob und wann abends Licht brennt.
-let nummer = 0; const scheibe = () => new THREE.Color().setRGB((((nummer++ * 0.618) % 1) * 0.94 + 0.02) * 0.05, 0.032, 0.042);
+let nummer = 0; export const scheibe = () => new THREE.Color().setRGB((((nummer++ * 0.618) % 1) * 0.94 + 0.02) * 0.05, 0.032, 0.042);
 
 /** Haus um den Ursprung, Traufe längs x, Eingang auf der Seite +z. */
 export function haus(sx, sz, h, o) {
   const f = new Form(), dh = sz * (o.steil ?? 0.46), ueber = 0.42, wand = o.wand, art = o.art ?? 'putz';
   f.mit('fels').box(0, -0.6, 0, sx + 0.16, 0.95, sz + 0.16, '#8d877c');
-  f.mit(art).box(0, 0.3, 0, sx, h - 0.3, sz, wand);
+  f.mit(art, o.livree).box(0, 0.3, 0, sx, h - 0.3, sz, wand);
   // Giebeldreiecke
-  f.mit(o.giebel ?? art);
+  f.mit(o.giebel ?? art, o.livree && !o.giebel);
   for (const s of [-1, 1]) { const x = s * sx / 2, a = [x, h, -sz / 2], b = [x, h, sz / 2], c = [x, h + dh, 0]; if (s > 0) f.viereck(a, c, b, b, o.giebelfarbe ?? wand); else f.viereck(b, c, a, a, o.giebelfarbe ?? wand); }
   // Dachflächen mit Dicke, First, Ortgang und Dachrinne
   const L = sx / 2 + ueber, n = Math.atan2(dh, sz / 2), T = Math.hypot(sz / 2, dh) + ueber, dick = 0.14;
@@ -53,7 +53,7 @@ export function haus(sx, sz, h, o) {
   return f;
 }
 
-function laterne(f, x, z, h = 3.4) {
+export function laterne(f, x, z, h = 3.4) {
   f.mit('guss').rohr(x, h / 2, z, 0.07, h, '#2a3230', 'y', 0.045, 8).rohr(x, 0.2, z, 0.13, 0.4, '#2a3230', 'y', 0.09, 8).dreh(x, h, z, [[0.02, 0.5], [0.24, 0.36], [0.26, 0.32], [0.17, 0.3]], '#2a3230', 10);
   f.mit('licht').rohr(x, h + 0.16, z, 0.11, 0.3, '#ffe2a0', 'y', 0.16, 8);
 }

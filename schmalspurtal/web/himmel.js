@@ -32,7 +32,12 @@ void main() {
     c += (vec3(0.9, 0.93, 1.0) * smoothstep(0.99935, 0.9995, l) * (0.75 + 0.5 * r(d.xy * 5.0)) * 1.3 + vec3(0.1, 0.13, 0.2) * pow(max(l, 0.0), 260.0)) * nacht;
   }
   #endif
+  #ifdef STERNE
+  // Unter dem Horizont die Farbe des Dunsts, damit das Ende der Landschaft nicht zu sehen ist
+  c = mix(c, himmelFarbe(vec3(d.x, abs(d.y) * 0.25, d.z)) * 0.94, smoothstep(0.045, 0.0, d.y));
+  #else
   if (d.y < 0.0) c = mix(c, vec3(0.2, 0.24, 0.12) * hell, smoothstep(0.0, -0.12, d.y));
+  #endif
   gl_FragColor = vec4(c, 1.0);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
