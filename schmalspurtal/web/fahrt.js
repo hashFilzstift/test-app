@@ -92,7 +92,7 @@ export class Zug {
     if (!gut) return false; for (const [t, i, b] of gut.neu) if (!this.hält.some(h => h[0] === t && h[1] === i && h[2] >= b)) this.nehmen(t, i, b); this.frei = gut.s; const da = this.P.at(-1).a; for (let i = 0; i <= gut.i; i++) if (Q[i].a > da) { this.P.push(Q[i]); this.R.shift(); } if (gut.ziel) this.zielS = gut.s; this.warte = 0; this.lt.nr++; return true;
   }
   /** Dreht die Fahrtrichtung um; der Zug bleibt stehen, wo er ist. */
-  wenden() { const B = this.bahn, L = this.lage(this.P, this.s), P = []; let a = 0; for (const k of [...L.keys].reverse()) { P.push({ k: k ^ 1, a }); a += B.laenge(k); } this.s = a - L.hinten; this.P = P; if (this.T.dampf) { this.lokRueck = !this.lokRueck; this.gedreht = !this.gedreht; } else this.um = !this.um; this.R = []; this.ziel = null; this.zielS = undefined; this.platzNehmen(); }
+  wenden() { const B = this.bahn, L = this.lage(this.P, this.s), P = []; let a = 0; for (const k of [...L.keys].reverse()) { P.push({ k: k ^ 1, a }); a += B.laenge(k); } this.s = a - L.hinten; this.P = P; if (this.T.dampf) { if (this.gefahren > 5) { this.lokRueck = !this.lokRueck; this.gedreht = !this.gedreht; } } else this.um = !this.um; this.R = []; this.ziel = null; this.zielS = undefined; this.platzNehmen(); }
   starts(wende) { const B = this.bahn, z = this.P.at(-1), L = this.lage(this.P, this.s), l = [{ k: z.k, d: z.a + B.laenge(z.k) - this.s, mal: 0 }]; if (wende) l.push({ k: L.keys[0] ^ 1, d: L.hinten, mal: this.wendet(this.i) ? 0 : 3000 }); return l; }
   /** Sucht den Fahrweg zum nächsten Halt. */
   routen(hart) {
