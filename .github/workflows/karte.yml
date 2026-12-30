@@ -1,0 +1,44 @@
+# Lädt die Kartendaten für Schmalspurtal: Bahn, Gewässer, Wald und Orte aus OpenStreetMap, Höhen aus Copernicus GLO-30.
+# Wird nur von Hand gestartet. Das Ergebnis liegt als Vorab-Release "karte-roh" bereit und wird mit schmalspurtal/karte/aufbereiten.py verkleinert.
+name: Kartendaten laden
+on: workflow_dispatch
+permissions:
+  contents: write
+jobs:
+  karte:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Werkzeuge
+        run: |
+          sudo apt-get update -q && sudo apt-get install -yq osmium-tool
+          pip install --quiet rasterio pyproj numpy
+      - name: OpenStreetMap-Auszüge laden und zuschneiden
+        run: |
+          mkdir roh && cd roh
+          G=https://download.geofabrik.de/europe
+          for u in $G/germany/sachsen $G/germany/sachsen-anhalt $G/germany/thueringen $G/germany/brandenburg $G/germany/bayern/oberfranken $G/czech-republic $G/poland/dolnoslaskie $G/poland/lubuskie; do
+            n=$(basename $u); curl -fsSL --retry 4 -o $n.osm.pbf $u-latest.osm.pbf; ls -l $n.osm.pbf
+            osmium extract --strategy smart -b 11.70,50.15,15.20,51.80 $n.osm.pbf -o k-$n.osm.pbf; rm $n.osm.pbf
+          done
+          osmium merge k-*.osm.pbf -o alles.osm.pbf; rm k-*.osm.pbf; ls -l
+          osmium fileinfo -e alles.osm.pbf | head -40
+          osmium tags-filter alles.osm.pbf w/railway=rail,narrow_gauge,light_rail n/railway nwr/railway=station,halt r/route=tracks,railway,train -o bahn.osm.pbf
+          osmium tags-filter alles.osm.pbf w/waterway=river nwr/natural=water nwr/waterway=riverbank nwr/landuse=reservoir r/waterway=river -o wasser.osm.pbf
+          osmium tags-filter alles.osm.pbf nwr/landuse=forest,residential,industrial,commercial,retail,meadow,farmland,quarry,grass,orchard,vineyard nwr/natural=wood,heath,scrub,grassland,bare_rock,wetland -o decke.osm.pbf
+          osmium tags-filter alles.osm.pbf n/place=city,town,village,suburb r/boundary=administrative r/admin_level=2,4 -o orte0.osm.pbf
+          osmium tags-filter orte0.osm.pbf n/place r/admin_level=2,4 -o orte.osm.pbf
+          rm alles.osm.pbf orte0.osm.pbf; ls -l
+      - name: Höhendaten laden und zusammenfassen
+        run: |
+          cd roh
+          for b in 50 51; do for l in 011 012 013 014 015; do t=Copernicus_DSM_COG_10_N${b}_00_E${l}_00_DEM; curl -fsSL --retry 4 -o $t.tif https://copernicus-dem-30m.s3.amazonaws.com/$t/$t.tif; done; done
+          python3 ../schmalspurtal/karte/hoehen.py
+          rm *.tif; ls -l
+      - name: Ablegen
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete karte-roh --yes --cleanup-tag || true
+          gh release create karte-roh roh/* --prerelease --latest=false --title "Rohdaten der Karte" \
+            --notes "© OpenStreetMap-Mitwirkende (ODbL 1.0), Auszüge von Geofabrik. Höhen: Copernicus DEM GLO-30, © DLR e.V. 2010-2014 und © Airbus Defence and Space GmbH 2014-2018, bereitgestellt im Rahmen von COPERNICUS durch die Europäische Union und die ESA."
