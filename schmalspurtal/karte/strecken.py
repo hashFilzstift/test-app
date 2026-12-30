@@ -58,11 +58,11 @@ wege = [e for e in bahn if e['type'] == 'way']
 def art(t):
     g = t.get('gauge', '')
     if t['railway'] == 'narrow_gauge' or (g and '1435' not in g): return 'schmal' if '750' in g else None
-    return 'normal' if t['railway'] == 'rail' else None
+    return 'normal' if t['railway'] == 'rail' or (t['railway'] == 'light_rail' and '1435' in g) else None  # light_rail: Vogtlandbahn nach Zwickau Zentrum
 
 
 def linie(t):
-    return art(t) and t.get('service') is None and (t.get('usage') in ('main', 'branch') or (t.get('usage') == 'tourism'))
+    return art(t) and t.get('service') is None and (t['railway'] == 'light_rail' or t.get('usage') in ('main', 'branch') or (t.get('usage') == 'tourism'))
 
 
 innen = prep(gebiet)
@@ -340,29 +340,35 @@ for h in laden('halte'):
 flaechen = {i: LineString(e['P']) for i, e in G.e.items()}
 gr = G.grad()
 for h in halte:
-    c = sorted((L.distance(Point(h['p'])), i) for i, L in flaechen.items() if L.distance(Point(h['p'])) < 330)
+    # Der Halt gehört an die Strecke, deren echtes Gleis ihm am nächsten liegt, auch wenn dicht daneben eine andere verläuft
+    ab, q = kd.query(h['p']); echt = auswahl[wer[q]]; pg = dicht[q]
+    c = sorted((L.distance(Point(pg)), i) for i, L in flaechen.items() if G.e[i]['art'] == echt['art'] and L.distance(Point(pg)) < 150) if ab < 330 else []
     if not c: h['e'] = None; continue
-    i = c[0][1]
-    # In der Nähe eines Abzweigs gehört der Bahnhof an den Arm mit den meisten Verbindungen
+    i = c[0][1]; n_ = lambda i, k: any(armvon[(k, x)][0] == i for x in range(len(paare[k][0])))
+    # Liegt der Bahnhof genau im Abzweig, kommt er an den Arm mit den meisten Verbindungen
     for k, (A, pr) in paare.items():
-        if np.hypot(*(G.n[k] - h['p'])) < 700 and any(armvon[(k, x)][0] == i for x in range(len(A))):
+        if h['bf'] and np.hypot(*(G.n[k] - pg)) < 330 and n_(i, k):
             z = Counter(x for q in pr for x in q); best = max(range(len(A)), key=lambda x: (z[x], laenge(G.e[armvon[(k, x)][0]]['P']) > 1500)); j = armvon[(k, best)][0]
-            if z[best] > max((z[x] for x in range(len(A)) if armvon[(k, x)][0] == i)) and flaechen[j].distance(Point(h['p'])) < 700: i = j
+            if z[best] > max((z[x] for x in range(len(A)) if armvon[(k, x)][0] == i)): i = j
             break
-    h['e'] = i; h['s'] = flaechen[i].project(Point(h['p']))
+    h['e'] = i; h['s'] = flaechen[i].project(Point(pg)); h['s0'] = h['s']
+for h in halte: h['ab'] = float(kd.query(h['p'])[0])
+fern = sorted([(round(h['ab']), h['name']) for h in halte if h['e'] is not None and h['ab'] > 90], reverse=True); print('weit vom Gleis:', fern)
 print('Bahnhöfe', len(halte), 'ohne Strecke', sum(h['e'] is None for h in halte), [h['name'] for h in halte if h['e'] is None][:40])
 wert = lambda h: (h['hbf'], -(h['kat'] or (6 if h['bf'] else 8)), h['bf'])
 halte = sorted([h for h in halte if h['e'] is not None], key=wert, reverse=True); da = defaultdict(list); weg = []; namen = {}
 for h in halte:
-    e = G.e[h['e']]; L = laenge(e['P']); ra = 900 if e['a'] in paare else 0; rb = 900 if e['b'] in paare else 0
-    if ra + rb > L: ra = rb = L / 2 if ra and rb else 0; 
+    e = G.e[h['e']]; L = laenge(e['P']); rand = 650 if h['bf'] else 480; ra = rand if e['a'] in paare else 0; rb = rand if e['b'] in paare else 0  # Platz für Weichen und Bahnsteig
+    if ra + rb > L * 0.8: ra, rb = min(ra, L * 0.4), min(rb, L * 0.4)
     if ra and not rb: ra = min(ra, L * 0.6)
     if rb and not ra: rb = min(rb, L * 0.6)
     h['s'] = min(max(h['s'], ra), L - rb)
     if L - h['s'] < 350 and e['b'] not in paare: h['s'] = L
     if h['s'] < 350 and e['a'] not in paare: h['s'] = 0
-    if any(abs(q['s'] - h['s']) < (1150 if e['art'] == 'normal' and (h['kat'] or 9) > 4 else 700 if (h['kat'] or 9) > 3 else 520) for q in da[h['e']]) or (h['name'] in namen and np.hypot(*(namen[h['name']] - h['p'])) < 3000 and G.e[h['e']]['art'] == namen.get((h['name'], 1))): weg.append(h['name'] + ' < ' + min((q for q in da[h['e']]), key=lambda q: abs(q['s'] - h['s']), default=h)['name']); continue
+    if any(abs(q['s'] - h['s']) < (900 if e['art'] == 'normal' and (h['kat'] or 9) > 4 else 700 if (h['kat'] or 9) > 3 else 520) for q in da[h['e']]) or (h['name'] in namen and np.hypot(*(namen[h['name']] - h['p'])) < 3000 and G.e[h['e']]['art'] == namen.get((h['name'], 1))): weg.append(h['name'] + ' < ' + min((q for q in da[h['e']]), key=lambda q: abs(q['s'] - h['s']), default=h)['name']); continue
     da[h['e']].append(h); namen[h['name']] = h['p']; namen[(h['name'], 1)] = e['art']
+ver = sorted([(round(float(np.hypot(*(punkt(G.e[h['e']]['P'], h['s']) - h['p'])))), h['name']) for l in da.values() for h in l], reverse=True)
+print('Versatz zum echten Ort: Median', ver[len(ver) // 2][0], 'm, über 500 m:', [v for v in ver if v[0] > 500])
 print('übernommen', sum(map(len, da.values())), 'zusammengelegt', len(weg), weg)
 
 # ---------- Kanten zwischen Bahnhöfen und Abzweigen ----------
