@@ -175,7 +175,8 @@ export class Oberbau {
         for (const [g, d, an] of [[A, s, e.a], [B, e.laenge - s, e.b]]) {
           if (!g || d > 24 || d > g.laenge) continue;
           const vorn = g.a.n === an.n && g.a.s === an.s, r = netz.ort(g, vorn ? d : g.laenge - d), a = -(r.x - o.x) * o.tz + (r.z - o.z) * o.tx;
-          if (Math.abs(a) < 1.75) { if (e.id > g.id) aus = true; else { dv = a / 2; sz = 1 + Math.abs(a) / 1.95; } }
+          if (Math.abs(a) < 1.75 && Math.abs(r.y - o.y) < 0.05) { // bei verschiedener Höhe verdeckt das höhere Bett gemeinsame Schwellen, dann behält jedes Gleis eigene
+            if (e.id > g.id) aus = true; else { dv = a / 2; sz = 1 + Math.abs(a) / 1.95; } }
         }
         if (!aus) f.lagen.push(lage(o, dv, sz));
       }

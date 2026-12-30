@@ -1,6 +1,6 @@
 // Bäume, Büsche, Steine und Gras. Nahe Bäume haben viele Blattflächen, ferne wenige große.
 import * as THREE from 'three';
-import { zufall, misch, weich } from './form.js';
+import { zufall, misch, weich, zusammen } from './form.js';
 import { gemeinsam, stoff, uni, vertreten } from './stoffe.js';
 import { Form } from './form.js';
 
@@ -69,7 +69,7 @@ class Laub {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(this.p, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(this.n, 3));
     g.setAttribute('uv', new THREE.Float32BufferAttribute(this.u, 2)); g.setAttribute('color', new THREE.Float32BufferAttribute(this.c, 3)); g.setAttribute('art', new THREE.Float32BufferAttribute(this.a, 1));
-    return g;
+    return zusammen(g);
   }
 }
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
@@ -113,7 +113,7 @@ const ARTEN = {
 
 function laubStoff(karte, gras) {
   const m = new THREE.MeshStandardMaterial({ map: karte, vertexColors: true, alphaTest: gras ? 0.32 : 0.4, side: THREE.DoubleSide, roughness: 0.86 });
-  m.alphaToCoverage = !gras;
+  m.alphaToCoverage = !gras; m.defines = { ...m.defines, MATT: 1, EINFACH: 1 };
   // Der Alphakanal des Bildes muss 1 bleiben, sonst scheint die Seite durch die Blattränder.
   Object.assign(m, { blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.ZeroFactor, blendSrcAlpha: THREE.OneFactor, blendDstAlpha: THREE.OneFactor });
   gemeinsam(m, {
@@ -127,7 +127,7 @@ function laubStoff(karte, gras) {
     // Blätter behalten auf beiden Seiten dieselbe, weiche Normale und lassen Gegenlicht durch.
     s.fragmentShader = s.fragmentShader.replace('#include <map_fragment>', '#include <map_fragment>\n{ vec2 g0 = vMapUv * vec2(1024.0, 512.0), gx = dFdx(g0), gy = dFdy(g0); diffuseColor.a *= 1.0 + max(0.0, 0.5 * log2(max(dot(gx, gx), dot(gy, gy)))) * 0.3; }')
       .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\nif (vArt > 0.5) normal = normalize(vNormal);')
-      .replace('outgoingLight = dunstMischen', 'if (vArt > 0.5) { vec3 blick = normalize(vWelt - cameraPosition); outgoingLight += diffuseColor.rgb * vec3(1.0, 0.95, 0.5) * pow(max(dot(blick, sonne), 0.0), 3.0) * 0.3 * tag; }\noutgoingLight = dunstMischen');
+      .replace('outgoingLight = mix(outgoingLight, vDunst.rgb', 'if (vArt > 0.5) { vec3 blick = normalize(vWelt - cameraPosition); outgoingLight += diffuseColor.rgb * vec3(1.0, 0.95, 0.5) * pow(max(dot(blick, sonne), 0.0), 3.0) * 0.3 * tag; }\noutgoingLight = mix(outgoingLight, vDunst.rgb');
   };
   m.customProgramCacheKey = () => gras ? 'gras' : 'laub';
   return m;
@@ -163,7 +163,7 @@ export class Natur {
         if (!g) return null;
         const q = new THREE.InstancedMesh(g, n === 'stein' ? stoff : m, i ? 4200 : n === 'stein' ? 900 : 1100);
         q.castShadow = q.receiveShadow = true; q.frustumCulled = false; q.count = 0; gruppe.add(q);
-        if (i) { q.onBeforeShadow = () => { q.voll = q.count; q.count = q.schatten; }; q.onAfterShadow = () => { q.count = q.voll; }; } // weit weg fällt kein sichtbarer Schatten
+        if (i) { q.onBeforeShadow = (_, __, ___, k) => { q.voll = q.count; q.count = k === this.nahKamera ? Math.min(q.schatten, q.schattenNah ?? 1e9) : q.schatten; }; q.onAfterShadow = () => { q.count = q.voll; }; } // weit weg fällt kein sichtbarer Schatten
         return q;
       });
       if (n === 'stein') this.netze[n][0].layers.set(1); else gruppe.add(vertreten(this.netze[n][0], form[n][1]));
@@ -205,8 +205,14 @@ export class Natur {
       // Ferne Bäume mit Schatten kommen zuerst, damit sich ihre Zahl im Schattenbild begrenzen lässt.
       const nahe = [], weite = [];
       for (const f of this.felder) { const x = f.i * 100 + 50, q = f.j * 100 + 50, d = Math.hypot(x - p.x, q - p.z); if (d > this.weite + 71 || (d > 115 && !blick.sieht(x, f.hoehen[924] + 4, q, 80))) continue; if (d < this.schattenWeite + 71) nahe.push(f); if (d > this.schattenWeite - 71) weite.push(f); }
+      // Von vorn nach hinten, damit verdeckte Blätter nicht berechnet werden
+      const nach = (a, b) => (a.i * 100 + 50 - p.x) ** 2 + (a.j * 100 + 50 - p.z) ** 2 - (b.i * 100 + 50 - p.x) ** 2 - (b.j * 100 + 50 - p.z) ** 2; nahe.sort(nach); weite.sort(nach);
       for (const [runde, felder] of [[0, nahe], [1, weite]]) {
-        for (const f of felder) for (const n in f.pflanzen) {
+        let grenzeNah = !runde;
+        for (const f of felder) {
+          // Ab hier wirft nichts mehr einen Schatten in den nahen Bereich
+          if (grenzeNah && Math.hypot(f.i * 100 + 50 - p.x, f.j * 100 + 50 - p.z) - 71 > this.schattenNah) { grenzeNah = false; for (const n of ALLE) if (this.netze[n][1]) this.netze[n][1].schattenNah = z[n][1]; }
+          for (const n in f.pflanzen) {
           const q = f.pflanzen[n].M, N = f.pflanzen[n].n, [nah, fern] = this.netze[n], A = nah.instanceMatrix.array, B = fern?.instanceMatrix.array, c = z[n], grenze = n === 'stein' ? 19600 : n === 'busch' ? Math.min(W, R * 9) : W;
           for (let k = 0; k < N * 16; k += 16) {
             if (!q[k + 15]) continue;
@@ -216,6 +222,8 @@ export class Natur {
             for (let e = 0; e < 16; e++) Z[i + e] = q[k + e];
           }
         }
+        }
+        if (grenzeNah) for (const n of ALLE) if (this.netze[n][1]) this.netze[n][1].schattenNah = z[n][1];
         if (!runde) for (const n of ALLE) if (this.netze[n][1]) this.netze[n][1].schatten = z[n][1];
       }
       for (const n of ALLE) this.netze[n].forEach((q, i) => { if (!q) return; const k = z[n][i]; q.count = k; q.visible = k > 0; q.instanceMatrix.clearUpdateRanges(); q.instanceMatrix.addUpdateRange(0, k * 16); q.instanceMatrix.needsUpdate = true; });

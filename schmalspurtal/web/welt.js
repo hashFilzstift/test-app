@@ -1,7 +1,7 @@
 // Lädt die endlose Welt in Kacheln um die Kamera: Gelände, Wasser, Pflanzen und Orte.
 import * as THREE from 'three';
 import { Form, klemme, weich, misch } from './form.js';
-import { stoffGelaende, stoff, vertreten } from './stoffe.js';
+import { stoffGelaende, stoffGelaendeLoch, stoff, vertreten, uni } from './stoffe.js';
 import { betriebBauen, bahnhofBauen, lagerhausBauen, laternenVon } from './bauten.js';
 import { stationsschild } from './schilder.js';
 import { Natur } from './natur.js';
@@ -114,7 +114,7 @@ export class Welt {
       const a = n => new THREE.BufferAttribute(new Float32Array(M * M * n), n), geo = new THREE.BufferGeometry();
       for (const [n, w] of [['position', a(3)], ['normal', a(3)], ['color', a(3)], ['gewicht', a(4)], ['art', artNull]]) geo.setAttribute(n, w);
       geo.setIndex(dreiecke); geo.boundingSphere = new THREE.Sphere();
-      const netz = new THREE.Mesh(geo, stoffGelaende); netz.receiveShadow = true; netz.matrixAutoUpdate = false;
+      const netz = new THREE.Mesh(geo, stoffGelaende); netz.receiveShadow = true; netz.matrixAutoUpdate = false; netz.renderOrder = 0.5; // nach Bäumen und Häusern: Verdeckter Boden kostet dann nichts
       return { netz };
     })();
     Object.assign(t, { l, i, j, x0: i * g, z0: j * g, x1: (i + 1) * g, z1: (j + 1) * g, g, alt: false, zuletzt: this.bildNr });
@@ -174,7 +174,8 @@ export class Welt {
     const W = FELD * 2 ** (STUFEN - 1);
     for (let j = Math.floor((p.z - WEIT) / W); j <= Math.floor((p.z + WEIT) / W); j++) for (let i = Math.floor((p.x - WEIT) / W); i <= Math.floor((p.x + WEIT) / W); i++) if (fern(STUFEN - 1, i, j) < WEIT) besuche(STUFEN - 1, i, j);
     this.nass = false;
-    for (const t of this.kacheln.values()) { t.netz.visible = t.soll; if (t.soll && t.nass && !this.nass && sicht.intersectsSphere(t.netz.geometry.boundingSphere)) this.nass = true; }
+    const L = uni.loch.value;
+    for (const t of this.kacheln.values()) { t.netz.visible = t.soll; if (t.soll) t.netz.material = L.some(o => o.x > t.x0 - 9 && o.x < t.x1 + 9 && o.z > t.z0 - 9 && o.z < t.z1 + 9) ? stoffGelaendeLoch : stoffGelaende; if (t.soll && t.nass && !this.nass && sicht.intersectsSphere(t.netz.geometry.boundingSphere)) this.nass = true; }
     // Pflanzen brauchen genaue Höhen in ihrem Umkreis
     const R = this.natur.weite;
     for (let j = Math.floor((p.z - R) / FELD); j <= Math.floor((p.z + R) / FELD); j++) for (let i = Math.floor((p.x - R) / FELD); i <= Math.floor((p.x + R) / FELD); i++) {

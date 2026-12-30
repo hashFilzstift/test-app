@@ -6,7 +6,7 @@ import { LUFT, uni, sonne, ART } from './stoffe.js';
 export class Himmel {
   constructor(renderer, szene) {
     const stoff = (wolken, sterne) => new THREE.ShaderMaterial({
-      side: THREE.BackSide, depthWrite: false, depthTest: false, uniforms: uni, defines: { ...(wolken ? { WOLKEN: 1 } : {}), ...(sterne ? { STERNE: 1 } : {}) },
+      side: THREE.BackSide, depthWrite: false, uniforms: uni, defines: { ...(wolken ? { WOLKEN: 1 } : {}), ...(sterne ? { STERNE: 1 } : {}) },
       vertexShader: 'varying vec3 vD; void main() { vD = position; vec4 p = projectionMatrix * mat4(mat3(modelViewMatrix)) * vec4(position, 1.0); gl_Position = p.xyww; }',
       fragmentShader: /* glsl */`
 precision highp sampler2DArray; uniform sampler2DArray tNorm; uniform float zeit; varying vec3 vD;
@@ -39,7 +39,7 @@ void main() {
 }`,
     });
     const kugel = new THREE.SphereGeometry(1, 32, 20);
-    this.netz = new THREE.Mesh(kugel, stoff(true, true)); this.netz.frustumCulled = false; this.netz.renderOrder = -10;
+    this.netz = new THREE.Mesh(kugel, stoff(true, true)); this.netz.frustumCulled = false; this.netz.renderOrder = 1; // zuletzt, nur wo nichts davor steht
     szene.add(this.netz);
     this.probe = new THREE.Scene(); const m = new THREE.Mesh(kugel, stoff(true)); m.frustumCulled = false; this.probe.add(m); this.pmrem = new THREE.PMREMGenerator(renderer);
     this.umgebung(renderer, szene); szene.environmentIntensity = 0.92;

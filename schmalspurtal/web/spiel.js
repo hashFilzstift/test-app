@@ -12,7 +12,8 @@ import { Rauch } from './rauch.js';
 import { Signale } from './signale.js';
 import { Tageslauf } from './licht.js';
 import { uhrzeit, dauer, REGELN, TAKTE } from './fahrplan.js';
-import { texturenErzeugen, uni } from './stoffe.js';
+import { parallelPlanen, parallelBeste } from './parallel.js';
+import { texturenErzeugen, stoffStufe, uni } from './stoffe.js';
 import { ton } from './ton.js';
 
 const $ = id => document.getElementById(id);
@@ -25,9 +26,9 @@ const icon = n => `<svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-${n
 
 // Grafikstufen: Auflösung, Schattenkarte, Schattenweite, Spiegelung, Gras, Weite der feinen Bäume und Gleise
 const STUFEN = {
-  hoch: { name: 'Hoch', dpr: 2, schatten: 2048, spiegel: 0.5, gras: 6500, baum: 85, gleis: 70, wald: 560, lampen: 14 },
-  mittel: { name: 'Mittel', dpr: 1.5, schatten: 1536, spiegel: 0.35, gras: 2500, baum: 55, gleis: 45, wald: 440, lampen: 8 },
-  niedrig: { name: 'Niedrig', dpr: 1.15, schatten: 1024, spiegel: 0, gras: 0, baum: 26, gleis: 26, wald: 320, lampen: 4 },
+  hoch: { name: 'Hoch', dpr: 2, schatten: 2048, spiegel: 0.5, gras: 6500, baum: 85, gleis: 70, wald: 560, lampen: 14, takt: 1 },
+  mittel: { name: 'Mittel', dpr: 1.5, schatten: 1536, spiegel: 0.35, gras: 2500, baum: 55, gleis: 45, wald: 440, lampen: 8, takt: 2 },
+  niedrig: { name: 'Niedrig', dpr: 1.15, schatten: 1024, spiegel: 0, gras: 0, baum: 26, gleis: 26, wald: 320, lampen: 4, takt: 3 },
 };
 const REIHE = Object.keys(STUFEN);
 
@@ -73,7 +74,7 @@ class Spiel {
     this.eingabe(); this.knoepfe();
     addEventListener('resize', () => this.groesse()); this.grafik(this.stufe);
     let vor = performance.now();
-    const lauf = t => { const echt = (t - vor) / 1000, dt = Math.min(0.05, echt); vor = t; this.messen(echt); this.bild(dt); requestAnimationFrame(lauf); };
+    const lauf = t => { const echt = (t - vor) / 1000, dt = Math.min(0.05, echt); vor = t; this.messen(echt); if (!this.pruefung) { const a = performance.now(); this.bild(dt); this.messung.rechnen = (this.messung.rechnen ?? 0) + performance.now() - a; } requestAnimationFrame(lauf); };
     requestAnimationFrame(lauf);
     setInterval(() => this.sichern(), 8000);
     addEventListener('pagehide', () => this.sichern());
@@ -204,12 +205,12 @@ class Spiel {
   groesse() {
     const b = innerWidth, h = innerHeight;
     this.breite = b; this.hoehe = h;
-    this.renderer.setPixelRatio(Math.min(devicePixelRatio || 1, STUFEN[this.stufe].dpr)); this.renderer.setSize(b, h, false);
+    this.renderer.setPixelRatio(Math.min(devicePixelRatio || 1, STUFEN[this.stufe].dpr) * (this.feinheit ?? 1)); this.renderer.setSize(b, h, false);
     this.auge.aspect = b / h; this.auge.clearViewOffset(); this.auge.fov = b < h ? 56 : 44; this.auge.updateProjectionMatrix();
     const v = this.renderer.getDrawingBufferSize(new THREE.Vector2()); this.welt.wasser.groesse(v.x, v.y);
   }
   grafik(name) {
-    const q = STUFEN[name], s = this.himmel.licht.shadow; this.stufe = name;
+    const q = STUFEN[name], s = this.himmel.licht.shadow; this.stufe = name; this.feinheit = 1; stoffStufe(REIHE.indexOf(name));
     if (s.mapSize.x !== q.schatten) { s.mapSize.set(q.schatten, q.schatten); s.map?.dispose(); s.map = null; }
     this.welt.wasser.stufe(q.spiegel);
     Object.assign(this.welt.natur, { nahWeite: q.baum, grasZahl: q.gras, weite: q.wald }); uni.waldWeite.value = q.wald; this.welt.natur.ort.x = this.welt.natur.grasOrt.x = 1e9;
@@ -219,16 +220,52 @@ class Spiel {
   /** Misst die Bilder je Sekunde und schaltet bei dauerhaft unter 45 eine Stufe herunter. */
   messen(dt) {
     const m = this.messung;
-    if (dt > 0.5 || document.hidden) { m.ruhe = 2; m.bilder = m.zeit = 0; m.lahm = 0; return; } // App war im Hintergrund
+    if (dt > 0.5 || document.hidden) { m.ruhe = 2; m.bilder = m.zeit = m.rechnen = 0; m.lahm = 0; return; } // App war im Hintergrund
     m.bilder++; m.zeit += dt;
     if (m.zeit < 1) return;
-    const fps = m.bilder / m.zeit; m.bilder = m.zeit = 0; this.fps = fps;
+    const fps = m.bilder / m.zeit, ms = (m.rechnen ?? 0) / m.bilder; m.bilder = m.zeit = m.rechnen = 0; this.fps = fps;
     $('fps').hidden = !this.zeigeFps || !this.laeuft;
-    if (this.zeigeFps) $('fps').textContent = `${Math.round(fps)} FPS, ${STUFEN[this.stufe].name}, ${this.info?.aufrufe ?? 0} Aufrufe, ${((this.info?.dreiecke ?? 0) / 1e6).toLocaleString('de-DE', { maximumFractionDigits: 2 })} Mio. Dreiecke`;
+    if (this.zeigeFps) $('fps').textContent = `${Math.round(fps)} FPS, ${STUFEN[this.stufe].name}, Rechnen ${ms.toFixed(1).replace('.', ',')} ms, Auflösung ${Math.round(this.feinheit * 100)} %, ${this.info?.aufrufe ?? 0} Aufrufe, ${((this.info?.dreiecke ?? 0) / 1e6).toLocaleString('de-DE', { maximumFractionDigits: 2 })} Mio. Dreiecke`;
     if (m.ruhe > 0) { m.ruhe--; m.lahm = 0; return; }
+    if (this.laeuft && !this.pruefung) this.aufloesung(fps, ms);
     m.lahm = fps < 45 && this.laeuft ? (m.lahm ?? 0) + 1 : 0;
     const i = REIHE.indexOf(this.stufe);
     if (m.lahm >= 5 && !this.stufeFest && i < REIHE.length - 1) { m.lahm = 0; this.grafik(REIHE[i + 1]); this.melden(`Grafik auf „${STUFEN[this.stufe].name}“ gestellt, damit es flüssig läuft`, 'grafik', 3600); if (this.blatt === 'menue') this.menueBlatt(); }
+  }
+  /** Hält das Spiel flüssig: Ist der Grafikchip am Anschlag, sinkt die Auflösung etwas; ist Luft, steigt sie wieder. */
+  aufloesung(fps, ms) {
+    const m = this.messung, stelle = f => { m.davor = fps; this.feinheit = f; m.warte = 2; this.groesse(); };
+    if (m.warte > 0) { m.warte--; return; }
+    if (m.sperre > 0) m.sperre--;
+    if (m.davor && fps < m.davor + 1.5 && this.feinheit < 1) m.nutzlos = (m.nutzlos ?? 0) + 1; else if (m.davor) m.nutzlos = 0;
+    m.davor = 0;
+    if (m.nutzlos >= 2) { m.nutzlos = 0; m.sperre = 40; stelle(1); m.davor = 0; return; } // iPhone bremst selbst (Stromsparmodus, Hitze): Schärfe behalten
+    if (fps < 54 && ms < 13 && this.feinheit > 0.66 && !(m.sperre > 0)) { m.gut = 0; stelle(Math.max(0.65, this.feinheit * 0.88)); }
+    else if (fps > 58.5 && this.feinheit < 1) { m.gut = (m.gut ?? 0) + 1; if (m.gut > (m.zurueck ?? 8)) { m.gut = 0; m.zurueck = Math.min(60, (m.zurueck ?? 8) * 2); stelle(Math.min(1, this.feinheit * 1.09)); m.davor = 0; } } else m.gut = 0;
+  }
+  /** Leistungstest: misst am Gerät, wie lange ein Bild ohne einzelne Teile braucht. */
+  async leistungstest() {
+    if (this.pruefung) return;
+    this.pruefung = true; const r = this.renderer, g = r.getContext(), px = new Uint8Array(4), N = this.welt.natur, S = this.stufe, zeile = [], gibFrei = () => new Promise(f => setTimeout(f, 30));
+    const baeume = [...Object.values(N.netze).flat().filter(Boolean), N.gras, N.blumen], boden = [...this.welt.kacheln.values()].map(t => t.netz), masken = new Map([...baeume, ...boden].map(m => [m, m.layers.mask]));
+    const aus = l => { for (const m of l) m.layers.disableAll(); }, an = l => { for (const m of l) m.layers.mask = masken.get(m); };
+    const messe = async name => {
+      const bild = () => { r.shadowMap.needsUpdate = true; this.zeichnen(0.001); g.readPixels(0, 0, 1, 1, g.RGBA, g.UNSIGNED_BYTE, px); };
+      const n = this.testBilder ?? 24;
+      for (let i = 0; i < n / 4; i++) bild(); await gibFrei(); const a = performance.now(); for (let i = 0; i < n; i++) bild();
+      zeile.push([name, (performance.now() - a) / n]); await gibFrei();
+    };
+    this.zeigen('menue', this.kopfzeile('Leistungstest', 'Läuft etwa 10 Sekunden, bitte nichts antippen')); await gibFrei();
+    try {
+      for (const s of REIHE) { this.grafik(s); await messe('Stufe ' + STUFEN[s].name); }
+      this.grafik('niedrig'); aus(baeume); await messe('Niedrig ohne Pflanzen'); an(baeume);
+      aus(boden); await messe('Niedrig ohne Gelände'); an(boden);
+      r.shadowMap.enabled = false; await messe('Niedrig ohne Schatten'); r.shadowMap.enabled = true;
+      this.feinheit = 0.5; this.groesse(); await messe('Niedrig, halbe Auflösung');
+    } finally { an(baeume); an(boden); r.shadowMap.enabled = true; this.grafik(S); this.pruefung = false; }
+    const zahl = v => v.toFixed(1).replace('.', ',');
+    this.zeigen('menue', this.kopfzeile('Leistungstest', 'Unter 16 ms je Bild sind 60 FPS möglich') + `<div class="messwerte">${zeile.map(([n, v]) => `<div><span>${n}</span><b>${zahl(v)} ms</b></div>`).join('')}</div><p class="hin">${g.drawingBufferWidth} x ${g.drawingBufferHeight} Pixel, ${this.info.aufrufe} Aufrufe, ${this.zuege.length} Züge, ${this.netz.kanten.size} Gleise. Mach davon ein Bildschirmfoto, wenn es ruckelt.</p><div class="reihe"><button data-t="zurueckMenue">Zurück</button></div>`);
+    this.messwerte = zeile;
   }
   bild(dt) {
     if (this.laeuft) {
@@ -247,7 +284,11 @@ class Spiel {
     const k = this.auge; this.sichtNeu(); this.blick.neu(k);
     this.flotte.beginn(); for (const z of this.zuege) this.flotte.zug(z, this.blick); this.flotte.ende();
     this.welt.aktuell(k, this.sicht); this.netz.oberbau.aktuell(this.blick, this.netz); this.signale.aktuell(this.netz, this.zuege, this.blick, dt); this.welt.natur.aktuell(this.blick, this.kam, k); this.welt.wasser.aktuell(k, this.blick);
-    const r = this.renderer; r.info.reset(); r.render(this.szene, k);
+    const r = this.renderer, takt = this.pruefung ? 1 : STUFEN[this.stufe].takt; r.info.reset();
+    // Schatten nicht in jedem Bild neu, außer ein Zug fährt nah vorbei
+    r.shadowMap.autoUpdate = false; this.bildNr = (this.bildNr ?? 0) + 1;
+    if (this.bildNr % takt === 0 || this.zuege.some(z => Math.abs(z.v) > 0.1 && z.netze[0].position.distanceToSquared(k.position) < 6400)) r.shadowMap.needsUpdate = true;
+    r.render(this.szene, k);
     this.info = { aufrufe: r.info.render.calls, dreiecke: r.info.render.triangles };
   }
   kameraStellen(dt) {
@@ -284,6 +325,7 @@ class Spiel {
     const hochkant = this.hoehe > this.breite, innen = k.art === 'stand', nah = innen ? 0.12 : klemme(k.weit * 0.05, 0.3, 8), weit = innen ? 110 : klemme(k.weit * 2.1 + 30, 70, 620), fov = innen ? (hochkant ? 86 : 66) : hochkant ? 56 : 44;
     if (Math.abs(this.auge.near - nah) > nah * 0.1 || this.auge.fov !== fov) { this.auge.near = nah; this.auge.fov = fov; this.auge.updateProjectionMatrix(); }
     this.himmel.licht.shadow.camera.far = weit; this.welt.natur.schattenWeite = weit + 20;
+    { const s = this.himmel.licht.shadow, l = this.himmel.licht.position; this.welt.natur.nahKamera = s.getCamera(0); this.welt.natur.schattenNah = ((nah + weit) / 2 + Math.sqrt(nah * weit)) / 2 * 1.35 + 14 * Math.hypot(l.x, l.z) / Math.max(0.12, l.y); }
     this.himmel.netz.position.copy(this.auge.position);
   }
   geraeusche(dt) {
@@ -416,6 +458,7 @@ class Spiel {
     if (this.modus === 'bahnhof') return this.bahnhofTipp(p);
     if (this.modus === 'gelaende') return;
     if (this.modus === 'signal') return this.signalTipp(p);
+    if (this.modus === 'parallel') return this.parallelTipp(p);
     let best = null, d = 38;
     for (const z of this.zuege) for (const n of z.netze) { const s = this.aufSchirm(n.position.x, n.position.y + 1.5, n.position.z), q = Math.hypot(s.x - e.clientX, s.y - e.clientY); if (s.da && q < d) { d = q; best = z; } }
     if (best) { ton.klick(); this.zeigeZug(best); } else if (this.kam.art === 'frei') this.schliessen();
@@ -463,10 +506,11 @@ class Spiel {
     l.hidden = this.modus === 'schau';
     if (l.hidden) return;
     document.querySelectorAll('#l-arten button').forEach(q => q.setAttribute('aria-pressed', q.dataset.art === this.modus));
-    const wahl = $('l-wahl'); wahl.hidden = !['bahnhof', 'gelaende'].includes(this.modus); if (!wahl.hidden) return this.wahlLeiste();
+    const wahl = $('l-wahl'); wahl.hidden = !['bahnhof', 'gelaende'].includes(this.modus) && !(this.modus === 'parallel' && b?.plan); if (!wahl.hidden) return this.wahlLeiste();
     const t = $('l-text'), u = $('l-unter'), ja = $('l-ja');
     $('l-hoehe').hidden = true; ja.hidden = true; $('l-nein').hidden = false;
     if (this.modus === 'signal') { t.textContent = 'Gleis antippen, um ein Signal zu setzen'; u.textContent = `Nochmal antippen entfernt es. Zwischen zwei Signalen fährt immer nur ein Zug${this.frei ? '' : `, Preis ${euro(600)}`}.`; $('l-nein').hidden = true; return; }
+    if (this.modus === 'parallel') { t.textContent = 'Gleis antippen'; u.textContent = 'Daneben entsteht ein zweites, von Bahnhof zu Bahnhof oder bis zur nächsten Weiche.'; $('l-nein').hidden = true; return; }
     if (this.modus === 'abriss') {
       t.textContent = this.weg ? 'Dieses Gleis abreißen?' : 'Gleis zum Abreißen antippen';
       if (this.weg?.bhf) t.textContent = `${this.weg.bhf.ort} abreißen?`;
@@ -489,14 +533,15 @@ class Spiel {
       if (this.zuege.some(z => z.belegt().includes(this.weg.id))) { this.melden('Da steht oder fährt gerade ein Zug'); return; }
       this.netz.abreissen(this.weg.id); if (!this.frei) this.geld += this.weg.wert; this.weg = null; this.vorschau(); this.kopf(); ton.bauen(); this.bauLeiste(); return;
     }
+    if (this.modus === 'parallel' && this.bau?.plan) this.parallelZeigen(); // Netz und Züge können sich seit dem Tipp geändert haben
     const p = this.bau?.plan;
     if (!p?.ok || !this.zahlen(p.kosten)) return;
-    const frei = p.nach.art === 'frei', r = this.netz.bauen(p, (e, neu) => this.zuege.forEach(z => z.ersetzen(e.id, neu)));
+    const frei = p.nach.art === 'frei' && !p.parallel, r = this.netz.bauen(p, (e, neu) => this.zuege.forEach(z => z.ersetzen(e.id, neu)));
     ton.bauen(); melde({ typ: 'tippen' });
     this.vorschau();
     const n = r.ende;
     this.bau = frei ? { von: { art: 'knoten', id: n.id, x: n.x, y: n.y, z: n.z }, hoch: 0 } : null;
-    if (!frei) this.melden('Gleis angeschlossen');
+    if (!frei) this.melden(p.parallel ? 'Zweites Gleis gebaut' : 'Gleis angeschlossen');
     this.bauLeiste(); this.sichern();
   }
   // ---------- Eigene Bahnhöfe ----------
@@ -563,6 +608,12 @@ class Spiel {
       t.textContent = { ab: 'Abtragen', auf: 'Aufschütten', glatt: 'Glätten' }[G.art]; u.textContent = 'Finger auf das Gelände halten und ziehen. Zwei Finger bewegen die Kamera.';
       w.innerHTML = `<div>${[['ab', 'Abtragen'], ['auf', 'Aufschütten'], ['glatt', 'Glätten']].map(([a, n]) => K('art', a, n, G.art === a)).join('')}</div><div>${[[8, 'Klein'], [14, 'Mittel'], [24, 'Groß']].map(([r, n]) => K('r', r, n, G.r === r)).join('')}</div>`; return;
     }
+    if (this.modus === 'parallel') {
+      const b = this.bau, p = b.plan, m = `${Math.round(p.laenge * 3)} m`; $('l-nein').hidden = false; $('l-ja').hidden = !p.ok; $('l-ja').querySelector('span').textContent = 'Bauen';
+      t.textContent = p.ok ? (this.frei ? `${m} Parallelgleis` : euro(p.kosten)) : p.grund;
+      u.textContent = !p.ok ? 'Probier die andere Seite oder eine andere Stelle' : (this.frei ? '' : `${m}. `) + (p.hinweis ? { Tunnel: 'Endet vor einem Tunnel.', 'enge Kurve': 'Endet vor einer engen Kurve.', Gebäude: 'Endet vor einem Gebäude.', 'anderes Gleis': 'Endet vor einem anderen Gleis.' }[p.hinweis] : b.bis ? 'Tippe neu, um eine andere Stelle zu wählen.' : 'Tippe weiter hinten auf das Gleis, um es kürzer zu bauen.');
+      w.innerHTML = `<div>${K('seite', -b.seite, 'Andere Seite')}${K('weichen', b.weichen ? 0 : 1, 'Mit Weichen', b.weichen)}</div>`; return;
+    }
     const b = this.bhf; $('l-nein').hidden = !b; $('l-ja').hidden = !b || !!b.grund; $('l-ja').querySelector('span').textContent = 'Bauen';
     if (!b) { t.textContent = 'Platz für den Bahnhof antippen'; u.textContent = 'Er bedient alle Betriebe im Umkreis von etwa 350 m'; w.innerHTML = ''; return; }
     t.textContent = b.grund || (this.frei ? 'Bahnhof' : euro(b.kosten));
@@ -572,12 +623,31 @@ class Spiel {
   wahlTipp(e) {
     const k = e.target.closest('[data-a]'); if (!k) return; const v = k.dataset.v; ton.klick();
     if (this.modus === 'gelaende') { this.gel[k.dataset.a] = k.dataset.a === 'r' ? +v : v; return this.bauLeiste(); }
+    if (this.modus === 'parallel') { this.bau[k.dataset.a] = k.dataset.a === 'weichen' ? v === '1' : +v; return this.parallelZeigen(); }
     if (k.dataset.a === 'w') this.bhf.w += v * Math.PI / 12; else this.bhf[k.dataset.a] = +v;
     this.bahnhofPlanen();
   }
+  /** Erster Tipp wählt die Strecke, ein zweiter auf dieselbe Strecke begrenzt sie. */
+  parallelTipp(p) {
+    const k = this.gleisBei(p), b = this.bau; if (!k) { this.melden('Tippe auf ein Gleis', 'parallel'); return; }
+    ton.klick(); const e = this.netz.kanten.get(k.id);
+    if (b?.plan && !b.bis && !e.fest && this.netz.strecke(this.netz.kanten.get(b.id)).some(q => q.e === e) && Math.hypot(k.x - b.x, k.z - b.z) > 20) b.bis = { id: k.id, s: k.s };
+    else this.bau = { id: k.id, s: k.s, x: k.x, z: k.z, bis: null, seite: 0, weichen: b?.weichen ?? true };
+    this.parallelZeigen();
+  }
+  parallelZeigen() {
+    const b = this.bau, o = { bis: b.bis, weichen: b.weichen };
+    b.plan = b.seite ? parallelPlanen(this.netz, b.id, b.s, { ...o, seite: b.seite }) : parallelBeste(this.netz, b.id, b.s, o); b.seite = b.plan.seite;
+    this.vorschau(b.plan.punkte, b.plan.ok ? '#2f9bff' : '#e2231a'); this.bauLeiste();
+  }
+  /** Nächstes Gleis an einer Stelle, auch im Bahnhof. */
+  gleisBei(p) {
+    let best = null, d = this.fang();
+    for (const e of this.netz.kanten.values()) if (e.box.x0 - d < p.x && e.box.x1 + d > p.x && e.box.z0 - d < p.z && e.box.z1 + d > p.z) for (const q of e.punkte) { const w = Math.hypot(q.x - p.x, q.z - p.z); if (w < d) { d = w; best = { id: e.id, s: q.s, tunnel: q.tunnel, x: q.x, z: q.z }; } }
+    return best;
+  }
   signalTipp(p) {
-    let best = null, d = this.fang(); // nur offene Strecke, Bahnhöfe haben eigene Signale
-    for (const e of this.netz.kanten.values()) if (e.box.x0 - d < p.x && e.box.x1 + d > p.x && e.box.z0 - d < p.z && e.box.z1 + d > p.z) for (const q of e.punkte) { const w = Math.hypot(q.x - p.x, q.z - p.z); if (w < d) { d = w; best = { id: e.id, s: q.s, tunnel: q.tunnel }; } }
+    const best = this.gleisBei(p);
     if (!best) return; if (best.tunnel) return this.melden('Im Tunnel geht das nicht');
     if (!this.frei && this.geld < 600) return this.melden('Nicht genug Geld', 'geld');
     const r = this.netz.signalTippen(best); if (r === 'neu') { this.zahlen(600); ton.bauen(); } else if (r === 'weg') ton.klick(); else return this.melden(r);
@@ -691,7 +761,7 @@ class Spiel {
     this.pause = this.zeit; this.zeit = 0;
   }
   menueBlatt() {
-    this.zeigen('menue', this.kopfzeile('Pause', 'Das Spiel speichert von selbst') + `<h3>Grafik</h3><div class="wahl drei">${REIHE.map(n => `<button data-t="grafik" data-w="${n}" aria-pressed="${n === this.stufe}">${STUFEN[n].name}</button>`).join('')}</div><div class="reihe"><button data-t="fps" aria-pressed="${this.zeigeFps}">Bildrate einblenden</button><button data-t="tag" aria-pressed="${!!this.immerTag}">Immer Tag</button></div><h3>So geht es</h3><ol class="hilfe"><li><b>Gleis:</b> offenes Ende antippen, Ziel antippen, Punkt zurechtziehen, „Bauen“.</li><li><b>Weiche:</b> Starte ein neues Gleis mitten auf einem alten. Der blaue Pfeil stellt sie um.</li><li><b>Brücke:</b> entsteht über Wasser und Tälern von selbst. Mit den Höhenpfeilen kommst du über andere Gleise.</li><li><b>Tunnel:</b> entsteht, wenn der Berg hoch genug über dem Gleis steht. Mit dem Pfeil nach unten legst du das Ziel tiefer.</li><li><b>Signale:</b> Zwischen zwei Signalen fährt immer nur ein Zug. Lange Strecken bekommen sie von selbst, mehr setzt du unter „Bauen“.</li><li><b>Takt:</b> Eine Spielminute dauert eine Sekunde. Wähle beim Zug einen Takt, dann hält er feste Zeiten ein.</li><li><b>Lagerhaus:</b> Züge laden dort ab, was unterwegs niemand kauft. Bei guten Preisen holst du es wieder ab.</li><li><b>Kamera:</b> ein Finger schiebt, zwei Finger zoomen, drehen und kippen.</li></ol><div class="reihe"><button data-t="titel">Zum Titelbild</button></div>`);
+    this.zeigen('menue', this.kopfzeile('Pause', 'Das Spiel speichert von selbst') + `<h3>Grafik</h3><div class="wahl drei">${REIHE.map(n => `<button data-t="grafik" data-w="${n}" aria-pressed="${n === this.stufe}">${STUFEN[n].name}</button>`).join('')}</div><div class="reihe"><button data-t="fps" aria-pressed="${this.zeigeFps}">Bildrate einblenden</button><button data-t="tag" aria-pressed="${!!this.immerTag}">Immer Tag</button><button data-t="leistung">Leistungstest</button></div><h3>So geht es</h3><ol class="hilfe"><li><b>Gleis:</b> offenes Ende antippen, Ziel antippen, Punkt zurechtziehen, „Bauen“.</li><li><b>Weiche:</b> Starte ein neues Gleis mitten auf einem alten. Der blaue Pfeil stellt sie um.</li><li><b>Parallel:</b> Tippe ein Gleis an, dann entsteht daneben ein zweites mit Weichen. So kommen Züge aneinander vorbei.</li><li><b>Brücke:</b> entsteht über Wasser und Tälern von selbst. Mit den Höhenpfeilen kommst du über andere Gleise.</li><li><b>Tunnel:</b> entsteht, wenn der Berg hoch genug über dem Gleis steht. Mit dem Pfeil nach unten legst du das Ziel tiefer.</li><li><b>Signale:</b> Zwischen zwei Signalen fährt immer nur ein Zug. Lange Strecken bekommen sie von selbst, mehr setzt du unter „Bauen“.</li><li><b>Takt:</b> Eine Spielminute dauert eine Sekunde. Wähle beim Zug einen Takt, dann hält er feste Zeiten ein.</li><li><b>Lagerhaus:</b> Züge laden dort ab, was unterwegs niemand kauft. Bei guten Preisen holst du es wieder ab.</li><li><b>Kamera:</b> ein Finger schiebt, zwei Finger zoomen, drehen und kippen.</li></ol><div class="reihe"><button data-t="titel">Zum Titelbild</button></div>`);
   }
   blattAktuell() {
     if (this.blatt === 'betrieb' && this.tafel) this.tafelZeichnen();
@@ -749,6 +819,7 @@ class Spiel {
         zu: () => this.schliessen(),
         grafik: () => { this.grafik(w); this.menueBlatt(); this.sichern(); },
         tag: () => { this.immerTag = !this.immerTag; this.tageslauf.uhr = 9; this.menueBlatt(); this.sichern(); },
+        leistung: () => this.leistungstest(), zurueckMenue: () => this.menueBlatt(),
         fps: () => { this.zeigeFps = !this.zeigeFps; $('fps').hidden = !this.zeigeFps; this.menueBlatt(); this.sichern(); },
         titel: () => { this.sichern(); this.schliessen(); this.laeuft = false; document.body.classList.remove('laeuft'); $('weiter').hidden = false; },
         lok: () => { q.lok = w; this.betriebBlatt(); },

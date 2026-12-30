@@ -225,6 +225,7 @@ export class Flotte {
     for (const n of Object.keys(BAU)) { // Schatten und Spiegelbild der nahen Fahrzeuge aus der einfachen Fassung
       const nah = this.netze[n], g = new THREE.BufferGeometry();
       for (const [k, a] of Object.entries(this.netze[n + '_f'].geometry.attributes)) g.setAttribute(k, k === 'livree' ? nah.livree : a);
+      g.setIndex(this.netze[n + '_f'].geometry.index);
       szene.add(vertreten(nah, g));
     }
   }

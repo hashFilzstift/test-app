@@ -177,19 +177,24 @@ export class Netz {
     if (nach.art === 'frei') y1 = klemme(y1, y0 - max, y0 + max);
     else if (von.art === 'frei') y0 = klemme(y0, y1 - max, y1 + max);
     for (const p of P) p.y = misch(y0, y1, p.s / s0);
-    this.brueckenPruefen(P); this.tunnelPruefen(P);
-    const ds = s0 / (P.length - 1);
+    this.bewerten(plan);
+    plan.steigung = (y1 - y0) / s0; plan.y0 = y0; plan.y1 = y1;
+    plan.grund = Math.abs(plan.steigung) > STEIGUNG + 0.004 ? 'Zu steil' : this.hindernis(P, von, nach);
+    plan.ok = !plan.grund;
+    return plan;
+  }
+  /** Bestimmt Brücken, Tunnel und Kosten eines Plans mit fertigen Punkten. */
+  bewerten(plan, tunnel = true) {
+    const P = plan.punkte; this.brueckenPruefen(P); if (tunnel) this.tunnelPruefen(P);
+    const ds = plan.laenge / (P.length - 1);
     plan.kosten = 0;
     for (const p of P) {
       const tief = p.tunnel ? 0 : Math.max(0, this.welt.hoehe(p.x, p.z) - p.y), auf = p.bruecke ? 0 : Math.max(0, p.y - this.welt.hoehe(p.x, p.z));
       plan.kosten += ds * (p.tunnel ? PREIS_TUNNEL : p.bruecke ? PREIS_BRUECKE : PREIS + tief * 9 + auf * 6);
     }
     plan.kosten = Math.round(plan.kosten / 10) * 10;
-    plan.steigung = (y1 - y0) / s0; plan.y0 = y0; plan.y1 = y1;
     plan.tunnelLang = P.filter(p => p.tunnel).length * ds;
     plan.brueckeLang = P.filter(p => p.bruecke).length * ds;
-    plan.grund = Math.abs(plan.steigung) > STEIGUNG + 0.004 ? 'Zu steil' : this.hindernis(P, von, nach);
-    plan.ok = !plan.grund;
     return plan;
   }
   nachbarn(o) {
@@ -237,12 +242,14 @@ export class Netz {
       return [this.knotenNeu(o.x, y, o.z, Math.atan2(an.r.z, an.r.x)), 0];
     };
     const [a, sa] = ende(plan.von, plan.a, plan.y0);
+    // Lag das Ziel auf demselben Gleis, ist es durch das erste Teilen ein neues Stück
+    if (plan.nach.art === 'kante' && !this.kanten.has(plan.nach.id)) Object.assign(plan.nach, this.stelleBei(plan.nach.x, plan.nach.z));
     const [b, sb] = ende(plan.nach, plan.b, plan.y1);
     // Zwischen den Stücken entstehen Knoten in Fahrtrichtung.
     const neu = [], S = plan.stuecke; let n = a, sn = sa, s = 0, von = 0;
     for (const [i, t] of S.entries()) {
       s += t.laenge;
-      const letzt = i === S.length - 1, m = letzt ? b : this.knotenNeu(t.b.x, misch(plan.y0, plan.y1, s / plan.laenge), t.b.z, t.b.w);
+      const letzt = i === S.length - 1, m = letzt ? b : this.knotenNeu(t.b.x, t.b.y ?? misch(plan.y0, plan.y1, s / plan.laenge), t.b.z, t.b.w);
       // Brücken und Tunnel stehen im Plan schon fest, die Stücke haben dieselben Messpunkte.
       const zahl = Math.max(4, Math.round(t.laenge)), Q = plan.punkte.slice(von, von + zahl + 1); von += zahl;
       neu.push(this.kanteNeu(n, sn, m, letzt ? sb : 1, t.p1, t.p2, { br: this.laeufe(Q, 'bruecke'), tu: this.laeufe(Q, 'tunnel') })); n = m; sn = 0;
@@ -253,6 +260,7 @@ export class Netz {
     this.autoSignale(neu[0]);
     return { kanten: neu, ende: b };
   }
+  stelleBei(x, z) { let best = null, d = 1e9; for (const e of this.kanten.values()) if (!e.fest) e.punkte.forEach((p, i) => { const q = Math.hypot(p.x - x, p.z - z); if (q < d && i > 2 && i < e.punkte.length - 3) { d = q; best = { id: e.id, i }; } }); return best; }
   teilen(id, i, geteilt) {
     const e = this.kanten.get(id), a = this.knoten.get(e.a.n), b = this.knoten.get(e.b.n), m = e.punkte[i];
     const L = (p, q, t) => ({ x: misch(p.x, q.x, t), z: misch(p.z, q.z, t) }), t = m.t;
@@ -426,13 +434,13 @@ export class Netz {
   }
 }
 
-function griffe(a, ra, b, rb) {
+export function griffe(a, ra, b, rb) {
   const d = Math.hypot(b.x - a.x, b.z - a.z);
   const w = Math.acos(klemme(-(ra.x * rb.x + ra.z * rb.z), -1, 1));
   const h = w < 0.05 ? d / 3 : Math.min(d * 0.95, (d * 2 / 3) * Math.tan(w / 4) / Math.sin(w / 2));
   return { p1: { x: a.x + ra.x * h, z: a.z + ra.z * h }, p2: { x: b.x + rb.x * h, z: b.z + rb.z * h } };
 }
-function abtasten(a, p1, p2, b) {
+export function abtasten(a, p1, p2, b) {
   const F = 90, xs = [], zs = [], ls = [0];
   for (let i = 0; i <= F; i++) {
     const t = i / F, u = 1 - t, k = [u * u * u, 3 * u * u * t, 3 * u * t * t, t * t * t];

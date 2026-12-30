@@ -5,6 +5,22 @@ import { ART, stoff } from './stoffe.js';
 
 const farbe = new THREE.Color(), matrix = new THREE.Matrix4(), normalen = new THREE.Matrix3(), punkt = new THREE.Vector3(), eu = new THREE.Euler();
 
+/** Legt gleiche Ecken zusammen; der Grafikchip berechnet sie dann nur einmal. */
+export function zusammen(g) {
+  const A = Object.values(g.attributes), n = A[0].count, w = A.reduce((s, a) => s + a.itemSize, 0), K = new Int32Array(n * w); let o = 0;
+  for (const a of A) { const z = a.itemSize, q = a.array; for (let i = 0; i < n; i++) for (let k = 0; k < z; k++) K[i * w + o + k] = Math.round(q[i * z + k] * 8192); o += z; }
+  let m = 4; while (m < n * 2) m *= 2;
+  const T = new Int32Array(m).fill(-1), I = new (n > 65535 ? Uint32Array : Uint16Array)(n), von = []; let zahl = 0;
+  for (let i = 0; i < n; i++) {
+    let h = 17; for (let k = 0; k < w; k++) h = Math.imul(h ^ K[i * w + k], 0x5bd1e995) ^ (h >>> 13);
+    h = (h ^ (h >>> 15)) & (m - 1);
+    for (;;) { const j = T[h]; if (j < 0) { T[h] = zahl; I[i] = zahl++; von.push(i); break; } const q = von[j]; let gleich = true; for (let k = 0; k < w; k++) if (K[q * w + k] !== K[i * w + k]) { gleich = false; break; } if (gleich) { I[i] = j; break; } h = (h + 1) & (m - 1); }
+  }
+  for (const [name, a] of Object.entries(g.attributes)) { const z = a.itemSize, N = new Float32Array(zahl * z); for (let i = 0; i < zahl; i++) for (let k = 0; k < z; k++) N[i * z + k] = a.array[von[i] * z + k]; g.setAttribute(name, new THREE.BufferAttribute(N, z)); }
+  g.setIndex(new THREE.BufferAttribute(I, 1));
+  return g;
+}
+
 export class Form {
   /** Für weit entfernte Fassungen: ohne Nieten und Leitungen, mit weniger Kanten. */
   static fein = true;
@@ -80,7 +96,7 @@ export class Form {
     g.setAttribute('normal', new THREE.Float32BufferAttribute(this.n, 3));
     g.setAttribute('color', new THREE.Float32BufferAttribute(this.c, 3));
     g.setAttribute('art', new THREE.Float32BufferAttribute(this.a, 1));
-    return g;
+    return zusammen(g);
   }
   netz(schatten = true) {
     const m = new THREE.Mesh(this.geometrie(), stoff);
