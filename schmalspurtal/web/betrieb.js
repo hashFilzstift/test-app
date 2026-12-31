@@ -52,10 +52,10 @@ export const Betrieb = {
   betriebZeichnen(dt) {
     const Z = this.leitung.zuege; this.flotte.zeichnen(Z, this.blick); this.signale.aktuell(this.blick, Z);
     // Rauch und Geräusche der nächsten Züge
-    let laut = 0, tempo = 0, summ = 0, summT = 0; for (const z of Z) { if (!(z.weit < 1200)) continue; const an = z.fahrt ? 0.25 + (z.last ?? 0) * 0.75 : 0.12;
+    let laut = 0, last = 0, tempo = 0, summ = 0, summT = 0; for (const z of Z) { if (!(z.weit < 1200)) continue; const an = z.fahrt ? 0.25 + (z.last ?? 0) * 0.75 : 0.12;
       if (z.T.dampf) { z.rauchUhr = (z.rauchUhr ?? 0) + dt * (0.6 + z.v * 0.9 * (0.4 + (z.last ?? 0))); if (z.rauchUhr > 0.35 && z.weit < 700) { z.rauchUhr = 0; const a = [], b = []; z.fahrzeug(0, a, b); const dx = a[0] - b[0], dz = a[2] - b[2], l = Math.hypot(dx, dz) || 1, m = 3.55; this.rauch.puff({ x: (a[0] + b[0]) / 2 + dx / l * m - U.x, y: (a[1] + b[1]) / 2 + 3.7, z: (a[2] + b[2]) / 2 + dz / l * m - U.z }, { x: 0, y: 1.6 + an * 3, z: 0 }, { gr: 0.4, wachs: 1.7 + an * 0.7, dunkel: 0.55 + an * 0.4, dicht: 0.36 + an * 0.52, ende: 4 + an * 4 }); if (z.weit < 260 && z.v > 0.3 && this.zeit < 6) ton.stoss(300 + z.v * 20, 0.16, 0.1 * an * (1 - z.weit / 300), 1); } }
-      else { const s = Math.max(0, 1 - z.weit / 420) ** 1.5 * an; if (z.T.strom) { if (s > summ) { summ = s; summT = z.v; } } else if (s > laut) { laut = s; tempo = z.v; } } }
-    ton.diesel(this.zeit < 6 ? laut : laut * 0.4, tempo); ton.strom(summT > 0.3 ? this.zeit < 6 ? summ : summ * 0.4 : 0, summT); this.rauch.aktuell(dt);
+      else { const n = Math.max(0, 1 - z.weit / 420) ** 1.5, s = n * an; if (z.T.strom) { if (s > summ) { summ = s; summT = z.v; } } else if (n > laut) { laut = n; last = z.fahrt ? z.last ?? 0 : 0; tempo = z.v; } } }
+    ton.diesel(this.zeit < 6 ? laut : laut * 0.4, last, tempo); ton.strom(summT > 0.3 ? this.zeit < 6 ? summ : summ * 0.4 : 0, summT); this.rauch.aktuell(dt);
   },
   /** Kamera folgt einem Zug. */
   folgen(z) { if (this.karte.offen) this.karte.zu(); this.schliessen(); this.flugEnde(); const p = z.mitte([]); this.springen(p[0], p[2], 90); this.kam.neig = 0.3; const q = z.bei(z.s, []); this.kam.dreh = Math.atan2(-q[3], -q[4]) + 2.6; this.folgt = z; this.folgeKurs = Math.atan2(q[3], q[4]); this.vollLaden(); $('flug').hidden = false; document.body.classList.add('fliegt'); $('f-ende').textContent = 'Fertig'; },
