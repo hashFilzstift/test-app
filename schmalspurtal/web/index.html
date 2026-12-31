@@ -31,6 +31,8 @@ h2,h3,p,ul,ol{margin:0;padding:0}
 #kopf{position:absolute;top:calc(var(--o) + 10px);left:calc(var(--l) + 12px);right:calc(var(--r) + 12px);gap:8px;align-items:center;pointer-events:none}
 #kopf>*{pointer-events:auto}
 #kopf button{width:46px;height:46px;border-radius:8px;background:var(--weiss);color:var(--blau);display:grid;place-items:center;font-weight:700;font-size:18px;box-shadow:0 2px 8px #0a2a5733}
+#tempowahl{position:absolute;top:54px;right:0;display:grid;grid-template-columns:repeat(4,1fr);gap:6px;padding:8px;border-radius:10px;background:var(--blau);box-shadow:0 4px 16px #0a2a5755;z-index:4}#tempowahl[hidden]{display:none}
+#kopf #tempowahl button{width:58px;height:46px;box-shadow:none}#kopf #tempowahl button[aria-pressed=true]{background:#ffd84a}#kopf #tempo{width:auto;min-width:46px;padding:0 9px}
 /* Fußleiste */
 #modi{position:absolute;bottom:0;left:0;right:0;justify-content:center;gap:6px;opacity:.999;background:var(--blau);padding:7px calc(var(--r) + 10px) calc(var(--u) + 7px) calc(var(--l) + 10px)}
 #modi button{flex:1;max-width:140px;min-height:54px;border-radius:7px;color:#cbd9ee;display:grid;justify-items:center;align-content:center;gap:2px;font-size:14px}
@@ -103,7 +105,7 @@ input[type=search]{-webkit-appearance:none;appearance:none}#s-liste{margin-top:1
 </defs></svg>
 <canvas id="bild"></canvas>
 <div id="schilder"></div>
-<div id="kopf"><div id="uhr" role="timer" aria-label="Spieluhr"></div><div id="geld" aria-label="Geld"></div><button id="tempo" aria-label="Spieltempo">1×</button><button id="laut" aria-label="Ton aus"><svg><use href="#i-laut"/></svg></button></div>
+<div id="kopf"><div id="uhr" role="timer" aria-label="Spieluhr"></div><div id="geld" aria-label="Geld"></div><button id="tempo" aria-label="Spieltempo" aria-expanded="false">1×</button><button id="laut" aria-label="Ton aus"><svg><use href="#i-laut"/></svg></button><div id="tempowahl" hidden></div></div>
 <div id="flug" hidden><div><b id="f-ziel"></b><span id="f-text"></span></div><button id="f-ende">Beenden</button></div>
 <div id="fps" hidden></div>
 <div id="karte" hidden><canvas id="k-bild"></canvas><div id="k-kopf"><p>Wähle deinen Startort</p><i></i><button id="k-suche" aria-label="Bahnhof suchen"><svg><use href="#i-suche"/></svg></button><button id="k-ganz" aria-label="Ganz Sachsen zeigen"><svg><use href="#i-ganz"/></svg></button><button id="k-zu" aria-label="Karte schließen"><svg><use href="#i-zu"/></svg></button></div><div id="k-fuss"><div id="k-legende"><span><i style="background:#c8231b"></i>Oberleitung</span><span><i style="background:#27313f"></i>ohne</span><span><i style="background:#d97a00"></i>Schmalspur</span></div><div id="k-mass"></div><div id="k-quelle">© OpenStreetMap-Mitwirkende</div></div></div>

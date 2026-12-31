@@ -44,18 +44,19 @@ export const Betrieb = {
   betriebTick(dt) {
     const L = this.leitung, B = this.bahn; L.tick(dt, this.minute); this.ausbauPruefen(); this.stromPruefen();
     const offen = B.besitz.filter(b => !b.fertig); if (offen.length) { const b = offen.find(q => !q.wege); if (b) b.wege = B.wege(b.a, b.b, b.schmal); const da = offen.filter(q => q.wege && this.minute >= q.bis); if (da.length) { const alt = B.an; for (const q of da) q.fertig = true; B.betriebNeu(); this.gleisbild.auffrischen(this.geaendert(alt)); if (da.length === offen.length) { this.melden(da.length > 1 ? 'Alle Strecken sind in Betrieb' : `${da[0].a.name} – ${da[0].b.name} ist in Betrieb`, 'bau', 3200); ton.bauen(); this.auftraegeAusfuehren(); } this.sichern(); if (this.blatt === 'abschnitt' && this.markiert?.P) this.zeigeAbschnitt(this.markiert, true); } }
-    this.blattUhr = (this.blattUhr ?? 0) + 1; if (this.blattUhr > 30) { this.blattUhr = 0; if (this.blatt === 'zug') this.zugStand(); else if (this.blatt === 'zuege') this.zuegeStand(); }
+    this.blattUhr = (this.blattUhr ?? 0) + 1; if (this.blattUhr > 30 * (this.scheiben ?? 1)) { this.blattUhr = 0; if (this.blatt === 'zug') this.zugStand(); else if (this.blatt === 'zuege') this.zuegeStand(); }
   },
   einnahme(n, z) { this.geld += n; this.geldZeigen(); if (z.weit < 500 && this.zeit < 6) ton.muenze(); },
-  abfahrt(z) { if (z.weit < 700 && this.zeit < 6) ton.pfiff(z.T.dampf ? 'dampf' : 'diesel'); },
+  abfahrt(z) { if (z.weit < 700 && this.zeit < 6) ton.pfiff(z.T.dampf ? 'dampf' : z.T.strom ? 'strom' : 'diesel'); },
   auftraegeAusfuehren() { for (const a of [...this.auftraege]) { this.auftraege.splice(this.auftraege.indexOf(a), 1); const r = this.leitung.neu(a.typ, a.halte, a.takt, this.minute, undefined, a.linie); if (r.z) { this.melden(`${r.z.name} steht in ${a.halte[0].name} bereit`, 'zug' + r.z.id, 3600); this.folgen(r.z); } else { this.geld += TYPEN[a.typ].preis; this.geldZeigen(); this.melden(`Zug erstattet: ${r.fehler}`, 'erstattet', 5000); } } },
   betriebZeichnen(dt) {
     const Z = this.leitung.zuege; this.flotte.zeichnen(Z, this.blick); this.signale.aktuell(this.blick, Z);
     // Rauch und Geräusche der nächsten Züge
-    let laut = 0, last = 0, tempo = 0, summ = 0, summT = 0; for (const z of Z) { if (!(z.weit < 1200)) continue; const an = z.fahrt ? 0.25 + (z.last ?? 0) * 0.75 : 0.12;
-      if (z.T.dampf) { z.rauchUhr = (z.rauchUhr ?? 0) + dt * (0.6 + z.v * 0.9 * (0.4 + (z.last ?? 0))); if (z.rauchUhr > 0.35 && z.weit < 700) { z.rauchUhr = 0; const a = [], b = []; z.fahrzeug(0, a, b); const dx = a[0] - b[0], dz = a[2] - b[2], l = Math.hypot(dx, dz) || 1, m = 3.55; this.rauch.puff({ x: (a[0] + b[0]) / 2 + dx / l * m - U.x, y: (a[1] + b[1]) / 2 + 3.7, z: (a[2] + b[2]) / 2 + dz / l * m - U.z }, { x: 0, y: 1.6 + an * 3, z: 0 }, { gr: 0.4, wachs: 1.7 + an * 0.7, dunkel: 0.55 + an * 0.4, dicht: 0.36 + an * 0.52, ende: 4 + an * 4 }); if (z.weit < 260 && z.v > 0.3 && this.zeit < 6) ton.stoss(300 + z.v * 20, 0.16, 0.1 * an * (1 - z.weit / 300), 1); } }
-      else { const n = Math.max(0, 1 - z.weit / 420) ** 1.5, s = n * an; if (z.T.strom) { if (s > summ) { summ = s; summT = z.v; } } else if (n > laut) { laut = n; last = z.fahrt ? z.last ?? 0 : 0; tempo = z.v; } } }
-    ton.diesel(this.zeit < 6 ? laut : laut * 0.4, last, tempo); ton.strom(summT > 0.3 ? this.zeit < 6 ? summ : summ * 0.4 : 0, summT); this.rauch.aktuell(dt);
+    const N = { dampf: [0, 0, 0], strom: [0, 0, 0], diesel: [0, 0, 0] }; let roll = 0, rollT = 0; for (const z of Z) { if (!(z.weit < 1200)) continue; const an = z.fahrt ? 0.25 + (z.last ?? 0) * 0.75 : 0.12;
+      if (z.T.dampf) { z.rauchUhr = (z.rauchUhr ?? 0) + dt * (0.6 + z.v * 0.9 * (0.4 + (z.last ?? 0))); if (z.rauchUhr > 0.35 && z.weit < 700) { z.rauchUhr = 0; const a = [], b = []; z.fahrzeug(0, a, b); const dx = a[0] - b[0], dz = a[2] - b[2], l = Math.hypot(dx, dz) || 1, m = 3.55; this.rauch.puff({ x: (a[0] + b[0]) / 2 + dx / l * m - U.x, y: (a[1] + b[1]) / 2 + 3.7, z: (a[2] + b[2]) / 2 + dz / l * m - U.z }, { x: 0, y: 1.6 + an * 3, z: 0 }, { gr: 0.4, wachs: 1.7 + an * 0.7, dunkel: 0.55 + an * 0.4, dicht: 0.36 + an * 0.52, ende: 4 + an * 4 }); } }
+      const n = Math.max(0, 1 - z.weit / 420) ** 1.5, art = z.T.dampf ? 'dampf' : z.T.strom ? 'strom' : 'diesel', v = z.umweg?.v ?? z.v; if (n > N[art][0]) N[art] = [n, z.umweg ? 0.35 : z.fahrt ? z.last ?? 0 : 0, v]; if (n * v > roll * rollT) { roll = n; rollT = v; }
+    }
+    const l = this.zeit < 6 ? 1 : this.zeit < 30 ? 0.4 : 0.25; for (const a in N) ton[a](N[a][0] * l, N[a][1], N[a][2]); ton.rollen(roll * l, rollT); this.rauch.aktuell(dt);
   },
   /** Kamera folgt einem Zug. */
   folgen(z) { if (this.karte.offen) this.karte.zu(); this.schliessen(); this.flugEnde(); const p = z.mitte([]); this.springen(p[0], p[2], 90); this.kam.neig = 0.3; const q = z.bei(z.s, []); this.kam.dreh = Math.atan2(-q[3], -q[4]) + 2.6; this.folgt = z; this.folgeKurs = Math.atan2(q[3], q[4]); this.vollLaden(); $('flug').hidden = false; document.body.classList.add('fliegt'); $('f-ende').textContent = 'Fertig'; },

@@ -30,7 +30,7 @@ const STUFEN = {
   mittel: { name: 'Mittel', dpr: 1.5, schatten: 1536, spiegel: 0.35, gras: 2500, baum: 55, haus: 75, wald: 440, orte: 1000, gleis: 60, takt: 2 },
   niedrig: { name: 'Niedrig', dpr: 1.15, schatten: 1024, spiegel: 0, gras: 0, baum: 26, haus: 40, wald: 320, orte: 750, gleis: 38, takt: 3 },
 };
-const REIHE = Object.keys(STUFEN), WEIT = 1100, TEMPO = [1, 2, 5, 10, 20];
+const REIHE = Object.keys(STUFEN), WEIT = 1100, TEMPO = [1, 2, 5, 10, 20, 60, 120, 240];
 
 class Spiel {
   constructor(land) {
@@ -123,8 +123,12 @@ class Spiel {
     this.zeigen('menue', this.kopfzeile('Leistungstest', 'Unter 16 ms je Bild sind 60 FPS möglich') + `<div class="messwerte">${zeile.map(([n, v]) => `<div><span>${n}</span><b>${zahl(v)} ms</b></div>`).join('')}</div><p class="hin">${g.drawingBufferWidth} x ${g.drawingBufferHeight} Pixel, ${aufrufe} Aufrufe. Mach davon ein Bildschirmfoto, wenn es ruckelt.</p><div class="reihe"><button data-t="zurueckMenue">Zurück</button></div>`);
     this.messwerte = zeile;
   }
+  /** Rechnet die Spielzeit in Scheiben von höchstens einer Sekunde. Wird das Gerät nicht fertig, läuft die Zeit etwas langsamer, statt dass das Bild ruckelt. */
+  ablauf(zeit) {
+    const n = this.scheiben = Math.max(1, Math.ceil(zeit)), t = performance.now(); for (let i = 0; i < n; i++) { this.betriebTick(zeit / n); this.minute += zeit / n / 60; if (i && performance.now() - t > 7) break; }
+  }
   bild(dt) {
-    if (this.laeuft) { this.betriebTick(dt * this.zeit); this.minute += dt * this.zeit / 60; this.uhr = (this.uhr ?? 0) + dt; if (this.uhr > 0.25) { this.uhr = 0; $('uhr').textContent = uhrzeit(this.minute); } } else if (!this.karte.offen) this.kam.dreh += dt * 0.03;
+    if (this.laeuft) { this.ablauf(dt * this.zeit); this.uhr = (this.uhr ?? 0) + dt; if (this.uhr > 0.25) { this.uhr = 0; $('uhr').textContent = uhrzeit(this.minute); } } else if (!this.karte.offen) this.kam.dreh += dt * 0.03;
     if (this.karte.offen) { this.karte.zeichnen(); return; }
     this.fliegen(dt); if (this.folgt) this.folgeStellen(dt); this.kameraStellen(dt); this.zeichnen(dt); this.ueberlagern();
   }
@@ -169,7 +173,7 @@ class Spiel {
   voraus(L, i, weit) { const s = L[i].s + weit; while (i < L.length - 1 && L[i].s < s) i++; return L[i]; }
   flugEnde() { if (!this.flug && !this.folgt) return; this.flug = this.folgt = null; $('f-ende').textContent = 'Beenden'; this.kam.off = 0; $('flug').hidden = true; document.body.classList.remove('fliegt'); }
   fliegen(dt) {
-    const f = this.flug; if (!f) return; const L = f.L, G = L.at(-1).s, d = dt * this.zeit; if (!d) return;
+    const f = this.flug; if (!f) return; const L = f.L, G = L.at(-1).s, d = dt * Math.min(20, this.zeit); if (!d) return;
     while (f.i < L.length - 2 && L[f.i + 1].s < f.s) f.i++;
     const e = L[Math.min(L.length - 1, f.i + 1)].e; f.v = klemme(f.v + d * 0.9, 0, Math.min((e.v || (e.kl < 2 ? (e.spur < 1.3 ? 25 : 60) : 40)) / 3.6, Math.sqrt(2 * 0.7 * Math.max(0.3, G - f.s)))); f.s = Math.min(G, f.s + f.v * d);
     while (f.i < L.length - 2 && L[f.i + 1].s < f.s) f.i++;
@@ -248,7 +252,7 @@ class Spiel {
   zeigeMenue() { this.menueBlatt(); }
   menueBlatt() {
     this.zeigen('menue', this.kopfzeile('Menü', 'Das Spiel speichert von selbst') + `<h3>Grafik</h3><div class="wahl drei">${REIHE.map(n => `<button data-t="grafik" data-w="${n}" aria-pressed="${n === this.stufe}">${STUFEN[n].name}</button>`).join('')}</div><div class="reihe"><button data-t="fps" aria-pressed="${this.zeigeFps}">Bildrate einblenden</button><button data-t="tag" aria-pressed="${!!this.immerTag}">Immer Tag</button><button data-t="leistung">Leistungstest</button></div>
-      <h3>So geht es</h3><ol class="hilfe"><li><b>Umsehen:</b> Mit einem Finger schieben, mit zwei Fingern zoomen, drehen und kippen.</li><li><b>Strecke kaufen:</b> Auf der Karte einen Bahnhof antippen, dann „Strecke kaufen nach …“. Stillgelegte Gleise sind verrostet und zugewachsen, nach dem Kauf werden sie instand gesetzt.</li><li><b>Zug kaufen:</b> Unter „Züge“ einen Vorschlag nehmen oder Zugart, Bahnhöfe, Halte und Takt selbst wählen.</li><li><b>Oberleitung:</b> Die BR 1440 braucht Fahrdraht über der ganzen Strecke. Fehlt er, baust du ihn beim Zugkauf oder über einen angetippten Abschnitt. Der Akkuzug fährt auch ohne Draht und lädt unter Draht nach.</li><li><b>Fahren:</b> Züge fahren von selbst nach Fahrplan und lassen einander auf eingleisigen Strecken vorbei. Tippe einen Zug an und dann auf „Mitfahren“.</li><li><b>Geld:</b> Fahrgäste zahlen nach Entfernung. Große Orte bringen mehr als kleine.</li><li><b>Zeitraffer:</b> Der Knopf oben rechts beschleunigt bis 20×.</li><li><b>Gleisplan:</b> Zoome auf der Karte weit hinein, dann siehst du jedes einzelne Gleis.</li></ol>
+      <h3>So geht es</h3><ol class="hilfe"><li><b>Umsehen:</b> Mit einem Finger schieben, mit zwei Fingern zoomen, drehen und kippen.</li><li><b>Strecke kaufen:</b> Auf der Karte einen Bahnhof antippen, dann „Strecke kaufen nach …“. Stillgelegte Gleise sind verrostet und zugewachsen, nach dem Kauf werden sie instand gesetzt.</li><li><b>Zug kaufen:</b> Unter „Züge“ einen Vorschlag nehmen oder Zugart, Bahnhöfe, Halte und Takt selbst wählen.</li><li><b>Oberleitung:</b> Die BR 1440 braucht Fahrdraht über der ganzen Strecke. Fehlt er, baust du ihn beim Zugkauf oder über einen angetippten Abschnitt. Der Akkuzug fährt auch ohne Draht und lädt unter Draht nach.</li><li><b>Fahren:</b> Züge fahren von selbst nach Fahrplan und lassen einander auf eingleisigen Strecken vorbei. Tippe einen Zug an und dann auf „Mitfahren“.</li><li><b>Geld:</b> Fahrgäste zahlen nach Entfernung. Große Orte bringen mehr als kleine.</li><li><b>Zeitraffer:</b> Der Knopf oben rechts beschleunigt bis 240×. Ab 60× siehst du am meisten auf der Karte.</li><li><b>Gleisplan:</b> Zoome auf der Karte weit hinein, dann siehst du jedes einzelne Gleis.</li></ol>
       <h3>Maßstab</h3><p class="hin">Alles ist im Maßstab 1:1. Fahrzeiten sind so lang wie in echt, dafür gibt es den Zeitraffer.</p>
       <h3>Kartendaten</h3><p class="hin">© OpenStreetMap-Mitwirkende, Lizenz ODbL 1.0 (openstreetmap.org/copyright), Stand ${sauber(String(this.land.stand).slice(0, 10).split('-').reverse().join('.'))}. Höhen: Copernicus DEM GLO-30, © DLR e.V. 2010-2014 und © Airbus Defence and Space GmbH 2014-2018, bereitgestellt im Rahmen von COPERNICUS durch die Europäische Union und die ESA. </p>
       <div class="reihe"><button data-t="titel">Zum Titelbild</button></div>`);
@@ -263,7 +267,9 @@ class Spiel {
     $('k-ganz').onclick = () => { ton.klick(); this.karte.auf(); };
     $('k-suche').onclick = () => this.zeigeSuche();
     document.querySelectorAll('#modi button').forEach(b => { b.onclick = () => { ton.klick(); if (b.dataset.m === 'karte') { this.schliessen(); this.karte.auf({ x: this.kam.x, z: this.kam.z }); } else if (b.dataset.m === 'suche') this.zeigeSuche(); else if (b.dataset.m === 'zuege') this.zeigeZuege(); else this.zeigeMenue(); }; });
-    $('tempo').onclick = () => { this.zeit = TEMPO[(TEMPO.indexOf(this.zeit) + 1) % TEMPO.length]; $('tempo').textContent = this.zeit + '×'; };
+    const wahl = $('tempowahl'), zu = () => { wahl.hidden = true; $('tempo').setAttribute('aria-expanded', 'false'); }; wahl.innerHTML = TEMPO.map(t => `<button data-z="${t}">${t}×</button>`).join('');
+    $('tempo').onclick = () => { ton.klick(); if (!wahl.hidden) return zu(); for (const k of wahl.children) k.setAttribute('aria-pressed', +k.dataset.z === this.zeit); wahl.hidden = false; $('tempo').setAttribute('aria-expanded', 'true'); };
+    wahl.onclick = e => { const k = e.target.closest('button'); if (!k) return; ton.klick(); this.zeit = +k.dataset.z; $('tempo').textContent = this.zeit + '×'; zu(); }; addEventListener('pointerdown', e => { if (!wahl.hidden && !e.target.closest('#tempowahl,#tempo')) zu(); }, { capture: true });
     $('laut').onclick = () => { ton.schalten(!ton.an); $('laut').innerHTML = icon(ton.an ? 'laut' : 'stumm'); $('laut').setAttribute('aria-label', ton.an ? 'Ton aus' : 'Ton an'); };
     $('f-ende').onclick = () => { ton.klick(); this.flugEnde(); };
     $('blatt').addEventListener('click', ev => {
