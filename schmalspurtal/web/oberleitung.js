@@ -12,9 +12,9 @@ const drahtStoff = new THREE.ShaderMaterial({
   transparent: true, depthWrite: false, uniforms: { ...uni, schirm: { value: new THREE.Vector2(1, 1) } },
   vertexShader: `attribute vec3 ende; attribute vec2 art; uniform vec2 schirm; varying float vA; varying vec3 vWelt;
 void main() { vec4 w = modelMatrix * vec4(position, 1.0), z = modelMatrix * vec4(ende, 1.0), a = projectionMatrix * viewMatrix * w, b = projectionMatrix * viewMatrix * z; vec2 p = a.xy / max(a.w, 0.05), q = b.xy / max(b.w, 0.05), r = (q - p) * schirm; float l = length(r); r = l > 1e-5 ? r / l : vec2(1.0, 0.0);
-  float echt = art.y * projectionMatrix[1][1] * schirm.y * 0.5 / max(a.w, 0.05), dick = max(echt, 1.15); vA = clamp(echt / dick, 0.3, 1.0) * smoothstep(760.0, 420.0, a.w); a.xy += vec2(-r.y, r.x) * art.x * dick / schirm * a.w; vWelt = w.xyz; gl_Position = a; }`,
+  float echt = art.y * projectionMatrix[1][1] * schirm.y * 0.5 / max(a.w, 0.05), dick = max(echt, 1.5); vA = clamp(echt / dick * 1.5, 0.5, 1.0) * smoothstep(760.0, 420.0, a.w); a.xy += vec2(-r.y, r.x) * art.x * dick / schirm * a.w; vWelt = w.xyz; gl_Position = a; }`,
   fragmentShader: `varying float vA; varying vec3 vWelt; ${LUFT}
-void main() { if (vA < 0.01) discard; vec3 c = vec3(0.055, 0.052, 0.05) * mix(0.12, 1.0, tag); gl_FragColor = vec4(dunstMischen(c, vWelt - cameraPosition), vA);
+void main() { if (vA < 0.01) discard; vec3 c = vec3(0.022, 0.021, 0.02) * mix(0.12, 1.0, tag); gl_FragColor = vec4(dunstMischen(c, vWelt - cameraPosition), vA);
 #include <tonemapping_fragment>
 #include <colorspace_fragment>
 }`,
@@ -46,7 +46,7 @@ export class Oberleitung {
     const linie = (a, b, dick) => { const n = P.length / 3; for (const [p, q, s] of [[a, b, 1], [a, b, -1], [b, a, -1], [b, a, 1]]) { P.push(...p); E.push(...q); A.push(s, dick); } I.push(n, n + 1, n + 2, n + 2, n + 1, n + 3); };
     for (const l of L) {
       const e = l.e; if (!this.B.draht[e.id]) continue; const W = e.laenge, n = Math.max(1, Math.round(W / FELD)), c = W / n; let s0 = this.bild.meterBis(e, l.von); const s1 = s0; let v = null;
-      for (let a = l.von; a < l.bis; a++) { const len = Math.hypot(this.G.X[a + 1] - this.G.X[a], this.G.Z[a + 1] - this.G.Z[a]); if (this.B.an[e.id] === 2) this.G.stueck(e, a, 10, (x, y, z, tx, tz, s) => { const u = s0 + s, p = [x - t.x, y + DRAHT, z - t.z], q = [p[0], p[1] + hang(u, W), p[2]]; if (v) { linie(v[0], p, 0.014); linie(v[1], q, 0.013); if (Math.floor(u / 10) !== Math.floor(v[2] / 10)) linie(p, q, 0.006); } v = [p, q, u]; }, a === l.von); s0 += len; }
+      for (let a = l.von; a < l.bis; a++) { const len = Math.hypot(this.G.X[a + 1] - this.G.X[a], this.G.Z[a + 1] - this.G.Z[a]); if (this.B.an[e.id] === 2) this.G.stueck(e, a, 10, (x, y, z, tx, tz, s) => { const u = s0 + s, p = [x - t.x, y + DRAHT, z - t.z], q = [p[0], p[1] + hang(u, W), p[2]]; if (v) { linie(v[0], p, 0.022); linie(v[1], q, 0.018); if (Math.floor(u / 10) !== Math.floor(v[2] / 10)) linie(p, q, 0.006); } v = [p, q, u]; }, a === l.von); s0 += len; }
       if (W >= 24) for (let k = Math.ceil(s1 / c - 0.5); (k + 0.5) * c < s0; k++) if (k >= 0 && k < n) this.mast(f, t, e, this.B.ort(e.id, (k + 0.5) * c, O), da);
     }
     const dazu = (g, m, extra) => { const n = new THREE.Mesh(g, m); n.matrixAutoUpdate = false; Object.assign(n, extra); n.ox = t.x; n.oz = t.z; n.layers.set(1); this.stellen(n); this.gruppe.add(n); t.netze.push(n); };

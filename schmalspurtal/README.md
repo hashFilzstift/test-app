@@ -20,9 +20,16 @@ Eisenbahnspiel fürs iPhone auf der echten Karte von Sachsen. three.js 0.188, l�
 - `oberleitung.js`: Masten, Ausleger, Querträger, Tragseil, Hänger und Fahrdraht auf 5,30 m. Welche Gleise Draht haben, stammt aus OpenStreetMap; Abschnitte ohne Draht lassen sich elektrifizieren (`stromPlan` in `bahn.js`).
 - Elektrozüge ohne Akku suchen ihren Fahrweg nur auf Gleisen mit Draht. Akkuzüge rechnen vor der Abfahrt mit 840 kWh Inhalt und einer Reserve und laden unter Draht. Verbrauch, Ladeleistung und Preise sind Spielwerte.
 
+## Sachsen komplett (Etappe 4)
+
+- `zuege4.js`: S-Bahn-Akkuzug nach Siemens Mireo, Dieseltriebwagen nach Desiro Classic (Baureihe 642), Elloks nach TRAXX (Baureihen 146 und 185), Containertragwagen und Kesselwagen
+- Linien als Vorschläge: S 1 Leipzig – Döbeln durch den City-Tunnel, S 1, S 2 und S 3 in Dresden, RB 80, RB 81 und RB 95
+- Güterverkehr: Container- und Kesselwagenzüge zwischen echten Güterstandorten. Sie halten auf den passenden Nebengleisen am nächsten Bahnhof, nicht im Werk selbst. Die Lok setzt am Ende um.
+- Preise, Mengen, Akkuinhalt, Verbrauch und Takt der Güterzüge sind Spielwerte.
+
 ## Fahrzeuge
 
-Alle Fahrzeuge sind in `fahrzeuge.js` selbst im Code modelliert, an Vorbilder angelehnt und ohne Logos oder Schriftzüge: Diesellok nach Siemens ER20 (Baureihe 223), Reichsbahn-Abteilwagen mit Steuerwagen, rote Doppelstockwagen mit Steuerwagen, 750-mm-Dampflok nach Baureihe 99.77-79 mit Schmalspurwagen, elektrische Triebzüge nach Baureihe 1440 (Drei- und Fünfteiler) und 1440.4 mit Akku. Texturen entstehen im Code.
+Alle Fahrzeuge sind in `fahrzeuge.js` und `zuege4.js` selbst im Code modelliert, an Vorbilder angelehnt und ohne Logos oder Schriftzüge: Diesellok nach Siemens ER20 (Baureihe 223), Reichsbahn-Abteilwagen mit Steuerwagen, rote Doppelstockwagen mit Steuerwagen, 750-mm-Dampflok nach Baureihe 99.77-79 mit Schmalspurwagen, elektrische Triebzüge nach Baureihe 1440 (Drei- und Fünfteiler) und 1440.4 mit Akku. Texturen entstehen im Code.
 
 ## Maßstab
 

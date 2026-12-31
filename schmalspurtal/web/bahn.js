@@ -100,10 +100,10 @@ export class Bahn {
   steigNah(x, z, r) { for (const b of this.steigGitter.get(Math.floor(x / 100) * 8192 + Math.floor(z / 100)) ?? []) { const P = b.P; for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const dx = P[i].x - P[j].x, dz = P[i].z - P[j].z, t = klemme(((x - P[j].x) * dx + (z - P[j].z) * dz) / (dx * dx + dz * dz || 1), 0, 1); if (Math.hypot(P[j].x + dx * t - x, P[j].z + dz * t - z) < r) return true; } } return false; }
   /** Gleise mit Bahnsteig an einem Bahnhof: [{ e, u0, u1 }]. */
   steige(h, schmal) {
-    const key = h.id * 2 + (schmal ? 1 : 0); let l = this.haltGleise.get(key); if (l) return l; const G = this.G, R = 420, M = new Map(), P = [];
-    for (const i of G.im(h.x - R, h.z - R, h.x + R, h.z + R)) { const e = G.kanten[G.wem[i]]; if (e.tunnel || e.kl > 3 || e.spur < 1.3 !== !!schmal || M.has(e.id)) continue; M.set(e.id, 1); let a = Infinity, b = -Infinity; for (let u = Math.min(6, e.laenge / 2); u < e.laenge; u += 10) { this.ort(e.id, u, P); if (Math.hypot(P[0] - h.x, P[2] - h.z) > R || !this.steigNah(P[0], P[2], e.spur < 1.3 ? 2.6 : 3)) continue; a = Math.min(a, u); b = Math.max(b, u); } if (b > a + 15) M.set(e.id, [a, b]); }
+    const key = h.id * 2 + (schmal ? 1 : 0); let l = this.haltGleise.get(key); if (l) return l; const G = this.G, R = 420, M = new Map(), P = [], tief = h.name.includes('Tiefgleise'); // unterirdisch: nur Tunnelgleise zählen
+    if (!tief) for (const i of G.im(h.x - R, h.z - R, h.x + R, h.z + R)) { const e = G.kanten[G.wem[i]]; if (e.tunnel || e.kl > 3 || e.spur < 1.3 !== !!schmal || M.has(e.id)) continue; M.set(e.id, 1); let a = Infinity, b = -Infinity; for (let u = Math.min(6, e.laenge / 2); u < e.laenge; u += 10) { this.ort(e.id, u, P); if (Math.hypot(P[0] - h.x, P[2] - h.z) > R || !this.steigNah(P[0], P[2], e.spur < 1.3 ? 2.6 : 3)) continue; a = Math.min(a, u); b = Math.max(b, u); } if (b > a + 15) M.set(e.id, [a, b]); }
     l = []; for (const [e, q] of M) if (q !== 1) { this.ort(e, (q[0] + q[1]) / 2, P); const x = P[0], z = P[2], d = Math.hypot(x - h.x, z - h.z); if (this.S.halte.some(o => o !== h && (schmal ? o.schmal : o.schmal !== 1) && Math.hypot(o.x - x, o.z - z) < d - 30)) continue; l.push({ e, u0: q[0], u1: q[1] }); }
-    if (!l.length) { const n = G.naechstes(h.x, h.z, 330, e => e.kl < 3 && e.spur < 1.3 === !!schmal); if (n) for (const e of G.gleiseBei(h, schmal ? 0.75 : 1.435, n)) { const q = G.naechstes(h.x, h.z, 400, x => x === e); if (q) { const u = this.L[q.i] + q.t * (this.L[q.i + 1] - this.L[q.i]); l.push({ e: e.id, u0: Math.max(0, u - 45), u1: Math.min(e.laenge, u + 45) }); } } }
+    if (!l.length) { const n = G.naechstes(h.x, h.z, 330, e => e.kl < 3 && e.spur < 1.3 === !!schmal && (!tief || e.tunnel)); if (n) for (const e of tief ? [...new Set([...G.im(h.x - 90, h.z - 90, h.x + 90, h.z + 90)].map(i => G.kanten[G.wem[i]]))].filter(e => e.tunnel && e.kl < 3 && e.laenge > 95) : G.gleiseBei(h, schmal ? 0.75 : 1.435, n)) { const q = G.naechstes(h.x, h.z, 400, x => x === e); if (q) { const u = this.L[q.i] + q.t * (this.L[q.i + 1] - this.L[q.i]); l.push({ e: e.id, u0: Math.max(0, u - 45), u1: Math.min(e.laenge, u + 45) }); } } }
     this.haltGleise.set(key, l); return l;
   }
   /** Haltepunkte der Zugspitze für einen Zug der Länge lang: Lauf → { u, malus }; u zählt in Fahrtrichtung. */
@@ -114,6 +114,12 @@ export class Bahn {
       const deckt = Math.max(0, Math.min(u, b) - Math.max(u - lang, a)); m.set(k, { u, malus: Math.max(0, Math.min(lang, b - a) - deckt) * 6 + Math.max(0, lang - (b - a)) * 2 + (this.G.kanten[e].kl > 2 ? 400 : 0) });
     }
     C.set(key, m); return m;
+  }
+  /** Gleise zum Laden für Güterzüge, das nächste zuerst: je Gleis beide Richtungen als [Lauf, { u, malus }]. */
+  ladegleise(h, lang, netz) {
+    const G = this.G, R = 2200, M = new Set(), l = [], P = []; for (const i of G.im(h.x - R, h.z - R, h.x + R, h.z + R)) M.add(G.wem[i]);
+    for (const id of M) { const e = G.kanten[id], k = id * 2 + 1, L = this.laenge(k), a = this.abstand(k), b = this.abstand(k ^ 1); if (e.tunnel || e.spur < 1.3 || e.kl > 4 || netz[id] < 2 || L < lang + a + b + 4) continue; this.ort(id, L / 2, P); const d = Math.hypot(P[0] - h.x, P[2] - h.z), haupt = e.kl < 2 ? 5000 : this.steige(h, false).some(q => q.e === id) ? 2500 : 0; if (d > R) continue; l.push([d + haupt, [k, { u: Math.min(L - a, L / 2 + lang / 2), malus: 0 }], [k ^ 1, { u: Math.min(L - b, L / 2 + lang / 2), malus: 0 }]]); }
+    return l.sort((p, q) => p[0] - q[0]).flatMap(q => { if (q[0] >= R) q[1][1].haupt = q[2][1].haupt = true; return [q[1], q[2]]; });
   }
   zieleNeu() { this.zielTopf = null; this.haltGleise.clear(); }
 

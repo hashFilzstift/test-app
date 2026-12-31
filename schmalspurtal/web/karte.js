@@ -1,4 +1,5 @@
 // Übersichtskarte: echtes Gelände, Gewässer, Grenzen, alle Trassen und Bahnhöfe. Zum Schieben, Zoomen und Antippen.
+import { GUETER } from './fahrt.js';
 import { klemme } from './form.js';
 import { DECKE } from './erde.js';
 
@@ -74,6 +75,8 @@ export class Karte {
     for (const [x, y, n] of sicht) { const gross = n.wert < 3 || n === wahl, p = gross ? 14 : 12; g.font = `bold ${p}px ${SCHRIFT}`; const b = g.measureText(n.name).width / 2 + 6, r = [x - b, y - 12 - p, x + b, y - 6]; if (!frei(r) && n !== wahl) { if (m > 0.009 || n.wert < 4) this.punkte.push([x, y, n]); continue; } belegt.push(r); this.punkte.push([x, y, n]); g.fillStyle = '#0f3d7a'; g.beginPath(); g.roundRect(r[0], r[1], b * 2, p + 5, 3); g.fill(); g.fillStyle = '#fff'; g.fillText(n.name, x, r[1] + (p + 5) / 2 + 0.5); }
     if (m > 0.0045) { g.font = `italic 13px ${SCHRIFT}`; g.fillStyle = '#1d5b86'; for (const s of L.seen) if (s.name && (s.x1 - s.x0) * m > 60) { const [x, y] = this.bild((s.x0 + s.x1) / 2, (s.z0 + s.z1) / 2), b = g.measureText(s.name).width / 2, r = [x - b, y - 8, x + b, y + 8]; if (frei(r)) { belegt.push(r); g.fillText(s.name, x, y); } } }
     // Züge
+    // Güterbahnhöfe: orange Kiste neben dem Bahnhof, nah auch mit Namen
+    if (m > 0.0016) for (const q of GUETER) { const h = sp.halt(q.ort); if (!h) continue; const [x, y] = this.bild(h.x, h.z); if (x < -80 || y < -20 || x > B + 80 || y > H + 20) continue; g.fillStyle = '#d9771e'; g.strokeStyle = '#fff'; g.lineWidth = 1.6; g.setLineDash([]); g.beginPath(); g.rect(x + 7, y + 3, 12, 8); g.fill(); g.stroke(); g.beginPath(); g.moveTo(x + 13, y + 3); g.lineTo(x + 13, y + 11); g.stroke(); if (m > 0.014) { g.font = `600 11px ${SCHRIFT}`; g.textAlign = 'left'; g.lineWidth = 3; g.strokeStyle = '#fbfaf6'; g.strokeText(q.name, x + 23, y + 8); g.fillStyle = '#9c4d08'; g.fillText(q.name, x + 23, y + 8); g.textAlign = 'center'; } }
     this.zugPunkte = []; for (const z of sp.leitung.zuege) { const p = z.mitte([]), [x, y] = this.bild(p[0], p[2]); if (x < -20 || y < -20 || x > B + 20 || y > H + 20) continue; this.zugPunkte.push([x, y, z]); g.fillStyle = z.farbe; g.strokeStyle = '#fff'; g.lineWidth = 2; g.beginPath(); g.roundRect(x - 9, y - 6, 18, 12, 4); g.fill(); g.stroke(); }
     // Blickpunkt der 3D-Ansicht
     if (sp.laeuft) { const k = sp.kam, [x, y] = this.bild(k.x, k.z); g.save(); g.translate(x, y); g.rotate(-k.dreh); g.fillStyle = '#ffd23f'; g.strokeStyle = '#14243c'; g.lineWidth = 1.5; g.beginPath(); g.moveTo(0, -13); g.lineTo(8, 8); g.lineTo(0, 3); g.lineTo(-8, 8); g.closePath(); g.fill(); g.stroke(); g.restore(); }
