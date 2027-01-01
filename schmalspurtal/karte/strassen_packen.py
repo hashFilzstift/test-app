@@ -1,13 +1,13 @@
 """Verkleinert Straßen und Gebäude und legt Höhen fest: Brücken über und unter der Bahn, Bahnübergänge auf Schienenhöhe. Schreibt strassen.bin, strassen.json und haeuser.bin.
 Aufruf: strassen_packen.py roh daten – braucht roh/aus/gleise.pkl und roh/aus/wasser.pkl."""
-import gzip, heapq, json, math, pickle, sys, zlib
+import gzip, heapq, json, math, os, pickle, sys, zlib
 from collections import defaultdict
 import numpy as np, shapely
 from shapely.geometry import LineString
 from shapely.strtree import STRtree
 
 ROH, ZIEL = sys.argv[1:3]
-A = pickle.load(open(f'{ROH}/aus/wasser.pkl', 'rb')); X0, X1, Y0, Y1, W = A['rand']; B = np.round(A['boden'] * 5) / 5; GL = pickle.load(open(f'{ROH}/aus/gleise.pkl', 'rb'))['K']
+A = pickle.load(open(f'{ROH}/aus/wasser.pkl', 'rb')); X0, X1, Y0, Y1, W = A['rand']; B = np.round(A['boden'] * 5) / 5; GL = pickle.load(open(f'{ROH}/aus/gleise.pkl', 'rb'))['K'] + (pickle.load(open(f'{ROH}/aus/luecken.pkl', 'rb')) if os.path.exists(f'{ROH}/aus/luecken.pkl') else [])
 pack = lambda b: (lambda c: c.compress(b) + c.flush())(zlib.compressobj(9, zlib.DEFLATED, -15))
 
 

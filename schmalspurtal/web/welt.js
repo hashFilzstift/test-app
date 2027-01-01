@@ -56,17 +56,17 @@ export class Welt {
   }
   /** Legt das Gelände flach unter die Straßen; am Gleis behält der Bahndamm Vorrang. weg bekommt den Abstand zum Straßenrand. */
   anStrassen(aus, naehe, weg, x0, z0, s) {
-    weg.fill(99); const S = this.strassen; if (!S || s > 12) return; const R = 14 + s, x1 = x0 + s * (M - 1), z1 = z0 + s * (M - 1), sink = 0.1 + s * 0.035, schritt = Math.max(16, s * 3), vor = s * 0.75 + 0.5, r = (R + 7) / s; let ziel = null;
+    weg.fill(99); const S = this.strassen; if (!S || s > 12) return; const R = 14 + s, x1 = x0 + s * (M - 1), z1 = z0 + s * (M - 1), sink = 0.1 + s * 0.035, schritt = Math.max(16, s * 3), vor = s * 0.75 + 0.5, r = (R + 7) / s; let ziel = null, unten = null;
     for (const i of S.im(x0 - R - 7, z0 - R - 7, x1 + R + 7, z1 + R + 7)) {
       const w = S.wem[i]; if (S.tunnel(w)) continue; const ax = S.X[i], az = S.Z[i], dx = S.X[i + 1] - ax, dz = S.Z[i + 1] - az, l = Math.hypot(dx, dz); if (Math.max(ax, ax + dx) < x0 - R - 7 || Math.min(ax, ax + dx) > x1 + R + 7 || Math.max(az, az + dz) < z0 - R - 7 || Math.min(az, az + dz) > z1 + R + 7) continue; const auf = S.bruecke(w), n = Math.max(1, Math.ceil(l / schritt)), hb = S.hb[w]; ziel ??= new Float32Array(M * M); let ya = S.hoehe(i);
       for (let q = 0; q < n; q++) {
-        const ta = q / n, tb = (q + 1) / n, px = ax + dx * ta, pz = az + dz * ta, ex = dx / n, ez = dz / n, ee = ex * ex + ez * ez || 1, yb = S.auf(i, tb, ax + dx * tb, az + dz * tb), y0 = ya; ya = yb; if (auf && this.erde.grund(px + ex / 2, pz + ez / 2) < (y0 + yb) / 2 - 1.2) continue; const fx = (px - x0) / s, fz = (pz - z0) / s, gx = fx + ex / s, gz = fz + ez / s;
+        const ta = q / n, tb = (q + 1) / n, px = ax + dx * ta, pz = az + dz * ta, ex = dx / n, ez = dz / n, ee = ex * ex + ez * ez || 1, yb = S.auf(i, tb, ax + dx * tb, az + dz * tb), y0 = ya; ya = yb; if (auf && this.erde.grund(px + ex / 2, pz + ez / 2) < (y0 + yb) / 2 - 1.2) continue; const hohl = s < 6 && S.unten(px + ex / 2, pz + ez / 2, 9 + Math.sqrt(ee) / 2) !== null; if (hohl) unten ??= new Uint8Array(M * M); const fx = (px - x0) / s, fz = (pz - z0) / s, gx = fx + ex / s, gz = fz + ez / s;
         const a0 = Math.max(0, Math.ceil(Math.min(fx, gx) - r)), a1 = Math.min(M - 1, Math.floor(Math.max(fx, gx) + r)), b0 = Math.max(0, Math.ceil(Math.min(fz, gz) - r)), b1 = Math.min(M - 1, Math.floor(Math.max(fz, gz) + r));
-        for (let b = b0; b <= b1; b++) for (let a = a0; a <= a1; a++) { const k = b * M + a, wx = x0 + a * s - px, wz = z0 + b * s - pz, t = klemme((wx * ex + wz * ez) / ee, 0, 1), d = Math.sqrt((wx - ex * t) ** 2 + (wz - ez * t) ** 2) - hb; if (d < weg[k]) { weg[k] = d; ziel[k] = y0 + (yb - y0) * t - sink; } }
+        for (let b = b0; b <= b1; b++) for (let a = a0; a <= a1; a++) { const k = b * M + a, wx = x0 + a * s - px, wz = z0 + b * s - pz, t = klemme((wx * ex + wz * ez) / ee, 0, 1), d = Math.sqrt((wx - ex * t) ** 2 + (wz - ez * t) ** 2) - hb; if (d < weg[k]) { weg[k] = d; ziel[k] = y0 + (yb - y0) * t - sink; if (unten) unten[k] = hohl && Math.abs(t - 0.5) < 0.5 ? 1 : 0; } }
       }
     }
     if (!ziel) return;
-    for (let k = 0; k < aus.length; k++) { const d = weg[k]; if (d > R) continue; const h = aus[k], z = ziel[k], innen = vor + 1.6, b = innen + Math.max(1.5, s * 0.8, Math.abs(h - z) * 1.5); if (d < b) aus[k] = misch(h, misch(z, h, weich(innen, b, d)), weich(2.4, 5, naehe[k])); }
+    for (let k = 0; k < aus.length; k++) { const d = weg[k]; if (d > R) continue; const h = aus[k], z = ziel[k]; if (unten?.[k] && h > z && naehe[k] < 5) { aus[k] = misch(z, h, weich(1.2 + s * 0.35, 1.8 + s * 0.8, d)); continue; } const innen = vor + 1.6, b = innen + Math.max(1.5, s * 0.8, Math.abs(h - z) * 1.5); if (d < b) aus[k] = misch(h, misch(z, h, weich(innen, b, d)), weich(2.4, 5, naehe[k])); }
   }
   hoehe(x, z, natur = false) {
     const fx = x / ZELLE, fz = z / ZELLE, i = Math.floor(fx), j = Math.floor(fz), a = Math.floor(i / KANTE), b = Math.floor(j / KANTE), f = this.feld(a, b), h = natur ? f.basis : f.hoehen;

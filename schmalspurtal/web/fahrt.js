@@ -153,9 +153,17 @@ export class Zug {
   halteplatz(i) {
     if (this.T.gueter) return this.ladeplatz(i);
     const B = this.bahn, q = ((i % this.n) + this.n) % this.n; if (this.platzNr !== B.nr) { this.platzNr = B.nr; this.platz = []; } if (this.platz[q]) return this.platz[q];
-    const h = this.hier(q), nach = this.hier(q + 1), Z = B.ziele(h, this.schmal, this.lang), N = B.ziele(nach, this.schmal, this.lang), m = new Map(); let best = Infinity;
-    for (const [k, z] of Z) { if (this.netz[k >> 1] < 2) continue; const st = [{ k, d: B.laenge(k) - z.u, mal: 0 }]; if (this.wendet(q)) { const hinten = Math.max(0, z.u - this.lang); st.push({ k: k ^ 1, d: hinten, mal: 0 }); } const w = this.suchen(st, N, nach, false); if (w) { m.set(k, { u: z.u, malus: z.malus, c: w.kosten }); best = Math.min(best, w.kosten); } }
-    for (const [k, z] of m) if (z.c > best + 2500) m.delete(k); else z.malus += (z.c - best) * 0.3; return this.platz[q] = m.size ? m : Z;
+    const h = this.hier(q), nach = this.hier(q + 1), Z = B.ziele(h, this.schmal, this.lang), N = this.wendet(q + 1) ? B.ziele(nach, this.schmal, this.lang) : this.halteplatz(q + 1), m = new Map(); // vorausschauend bis zur Endstation: Gleise, die später im Nichts enden, fallen weg
+    let best = Infinity;
+    const um = new Map(); let bestUm = Infinity;
+    for (const [k, z] of Z) {
+      if (this.netz[k >> 1] < 2) continue; const vorn = { k, d: B.laenge(k) - z.u, mal: 0 }, hinten = { k: k ^ 1, d: Math.max(0, z.u - this.lang), mal: 0 }, w = this.suchen(this.wendet(q) ? [vorn, hinten] : [vorn], N, nach, false); if (w) { m.set(k, { u: z.u, malus: z.malus, c: w.kosten }); best = Math.min(best, w.kosten); }
+      if (!this.wendet(q)) { const r = this.suchen([hinten], N, nach, false); if (r) { um.set(k, { u: z.u, malus: z.malus, c: r.kosten }); bestUm = Math.min(bestUm, r.kosten); } }
+    }
+    const fertig = (m, best) => { for (const [k, z] of m) if (z.c > best + 2500) m.delete(k); else z.malus += (z.c - best) * 0.3; return m; }; fertig(m, best);
+    // Kopfbahnhof unterwegs: Ist er nur erreichbar, wenn der Zug dort die Richtung wechselt, gelten auch solche Gleise
+    if (um.size) { const st = [...B.ziele(this.hier(q - 1), this.schmal, this.lang)].filter(([k]) => this.netz[k >> 1] === 2).flatMap(([k, z]) => [{ k, d: B.laenge(k) - z.u, mal: 0 }]), a = m.size ? this.suchen(st, m, h, false) : null, b = a && a.kosten < 30000 ? null : this.suchen(st, fertig(um, bestUm), h, false); if (b && b.kosten + 20000 < (a?.kosten ?? Infinity)) return this.platz[q] = um; }
+    return this.platz[q] = m.size ? m : Z;
   }
 
   /** Ladegleise am i-ten Halt: die nächsten freien Nebengleise, auf die der ganze Zug passt und von denen es weitergeht. */
@@ -170,6 +178,7 @@ export class Zug {
     const B = this.bahn, keys = this.keys = new Set(), an = [0], ab = [0]; let t = 0, st = start, ohne = 0; const strom = [], halt = []; this.fehlt = null; this.akkuFehler = null; this.meter = [];
     for (let i = 1; i <= this.n; i++) {
       const h = this.hier(i), w = this.suchen(st, this.halteplatz(i), h, false); if (!w) { this.fehlt = [this.hier(i - 1), h]; return false; }
+      if (i > 1 && !this.wendet(i - 1) && w.weg[0] === st[1]?.k) { t += 4; ab[i - 1] = t; } // Kopfmachen unterwegs: der Lokführer wechselt das Ende
       for (const k of w.weg) keys.add(k); const m = this.fahrzeit(w.weg, st.find(s => s.k === w.weg[0]).d, w.u); t += m.min; an[i] = t; this.meter[i - 1] = m.meter; let warte = this.wendet(i) ? this.T.wende : 0.7; if (this.T.akku) { let o = 0; w.weg.forEach((k, q) => { if (!B.draht[k >> 1]) o += q ? q === w.weg.length - 1 ? w.u : B.laenge(k) : 0; }); strom[i - 1] = o; ohne += o; halt[i % this.n] = B.draht[w.weg.at(-1) >> 1] === 1; if (halt[i % this.n]) { warte = Math.max(warte, ohne / 1000 * this.T.speicher.jeKm * 1.12 / this.T.speicher.stand * 60); ohne = 0; } } t += warte; ab[i] = t; const k = w.weg.at(-1), L = B.laenge(k); st = [{ k, d: L - w.u, mal: 0 }, { k: k ^ 1, d: Math.max(0, w.u - this.lang), mal: this.wendet(i) ? 0 : 3000 }]; // vereinfacht: Der Zug steht ganz auf einem Gleis
     }
     if (this.T.akku) { // Ladung, die an jedem Halt bis zum nächsten Halt mit Draht nötig ist

@@ -34,7 +34,7 @@ Der früher geplante Ausbau auf ganz Deutschland ist gestrichen, das Spiel bleib
 - `strassen.js`: alle öffentlichen Straßen mit Markierung, Gehwegen, Brücken, Unterführungen und Bahnübergängen. Das Gelände wird unter die Straßen gelegt (`anStrassen` in `welt.js`). `verkehr.js`: Autos rund um die Kamera, sie warten vor geschlossenen Übergängen. Die Schranken richten sich nach den Zügen.
 - `haeuser.js`: Gebäude ab 38 m² Grundfläche als Rechteck an ihrer echten Stelle. Art und Höhe stammen aus OpenStreetMap, wo sie eingetragen sind, sonst sind sie nach Größe und Lage geschätzt. Die Fassaden sind erfunden. Häuser, die den Blick auf den Zug versperren, werden ausgeblendet.
 - `zuege5.js`: Regio-Shuttle und Talent 2. `zuege4.js`: Mireo, Desiro, TRAXX und Kesselwagen nach Fotos überarbeitet.
-- `linien.js`: rund 50 Linien als Vorschläge, nach Gegend sortiert. Vereinfacht sind: RB 71 endet in Neustadt, RB 22 in Zeitz, und Halte ohne passenden Bahnsteig in den Kartendaten entfallen.
+- `linien.js`: rund 50 Linien als Vorschläge, nach Gegend sortiert. Strecken, die Sachsen kurz verlassen, sind ergänzt: Görlitz – Zittau durch Polen und Zeitz – Gera. In Neustadt macht die RB 71 Kopf.
 - Breite der Straßen ohne Angabe, Verkehrsdichte, Tempo der Autos und die Ausstattung der Übergänge ohne Eintrag sind Spielwerte.
 
 ## Fahrzeuge
@@ -57,5 +57,5 @@ Neu erzeugen:
 
 1. Workflow „Kartendaten laden“ von Hand starten, er legt die Rohdaten im Vorab-Release `karte-roh` ab.
 2. Alle Dateien nach `roh/` laden, dann `strecken.py`, `gewaesser.py`, `gleise.py` und `packen.py` aus `karte/` nacheinander mit `roh` aufrufen, `packen.py` zusätzlich mit `karte/daten`.
-3. `node karte/ergaenzen.mjs` schließt einzelne Lücken im Streckennetz.
+3. `luecken.py roh` trägt Gleise außerhalb des Grundgebiets nach, `node karte/ergaenzen.mjs roh` schreibt sie samt fehlenden Streckenabschnitten in `netz.json`.
 4. Für Straßen und Gebäude den Workflow mit `teil=strassen` starten, dann `strassen_packen.py roh karte/daten` aufrufen.
