@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
     inputs:
       teil:
-        description: 'alles, decke (Wald, Siedlung, Industrie), bahnsteige oder strassen (Straßen und Gebäude)'
+        description: 'alles, decke (Wald, Siedlung, Industrie), bahnsteige strassen (Straßen und Gebäude) oder strassenbahn'
         default: alles
 permissions:
   contents: write
@@ -25,7 +25,7 @@ jobs:
           python3 ../schmalspurtal/karte/hoehen.py
           rm *.tif; ls -l
       - name: OpenStreetMap-Daten laden
-        if: always() && inputs.teil != 'strassen'
+        if: always() && inputs.teil != 'strassen' && inputs.teil != 'strassenbahn'
         run: |
           mkdir -p roh && cd roh && python3 ../schmalspurtal/karte/laden.py ${{ inputs.teil }} && ls -l
       - name: Straßen und Gebäude aus den Geofabrik-Auszügen
@@ -37,6 +37,12 @@ jobs:
             n=$(basename $g); curl -fsSL --retry 4 -o $n.pbf https://download.geofabrik.de/europe/$g-latest.osm.pbf && osmium extract -b 11.75,50.18,15.15,51.75 -s complete_ways $n.pbf -o a-$n.pbf --no-progress && osmium tags-filter a-$n.pbf w/highway=motorway,motorway_link,trunk,trunk_link,primary,primary_link,secondary,secondary_link,tertiary,tertiary_link,unclassified,residential,living_street,pedestrian w/building n/railway=level_crossing -o b-$n.pbf --no-progress; rm -f $n.pbf a-$n.pbf; done
           ls -l; osmium merge b-*.pbf -o alle.osm.pbf --no-progress
           cd ../roh && python3 ../schmalspurtal/karte/strassen.py ../osm/alle.osm.pbf && ls -l
+      - name: Straßenbahnen aus dem Geofabrik-Auszug
+        if: inputs.teil == 'alles' || inputs.teil == 'strassenbahn'
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq osmium-tool && pip install --quiet osmium
+          mkdir -p roh bahn && cd bahn && curl -fsSL --retry 4 -o s.pbf https://download.geofabrik.de/europe/germany/sachsen-latest.osm.pbf && osmium tags-filter s.pbf w/railway=tram n/railway=tram_stop r/route=tram -o t.pbf --no-progress
+          cd ../roh && python3 ../schmalspurtal/karte/strassenbahn.py ../bahn/t.pbf && ls -l
       - name: Ablegen
         if: always()
         env:
