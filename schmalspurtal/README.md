@@ -37,6 +37,11 @@ Der früher geplante Ausbau auf ganz Deutschland ist gestrichen, das Spiel bleib
 - `linien.js`: rund 50 Linien als Vorschläge, nach Gegend sortiert. Strecken, die Sachsen kurz verlassen, sind ergänzt: Görlitz – Zittau durch Polen und Zeitz – Gera. In Neustadt macht die RB 71 Kopf.
 - Breite der Straßen ohne Angabe, Verkehrsdichte, Tempo der Autos und die Ausstattung der Übergänge ohne Eintrag sind Spielwerte.
 
+## Selbst fahren, Aufträge, Statistik, Foto
+
+- `fuehrerstand.js`: Zug von Hand fahren. `vonHand` ersetzt in `Zug.tick` die Automatik, Fahrstraßen und Signale bleiben dieselben. Die Zugsicherung bremst bei zu hohem Tempo und vor Halt zeigenden Signalen; das Verhalten ist vereinfacht und keiner echten Bauart nachgebildet.
+- `ziele.js`: Aufträge mit Belohnung und Rang, Gewinn je Linie und Tag, Fotomodus mit freier Uhrzeit und Zoom. Alles steht im Spielstand unter `ziele`; Stände ohne diesen Teil laden weiter.
+
 ## Fahrzeuge
 
 Alle Fahrzeuge sind in `fahrzeuge.js`, `zuege4.js`, `zuege5.js` und `verkehr.js` selbst im Code modelliert, an Vorbilder angelehnt und ohne Logos oder Schriftzüge: Diesellok nach Siemens ER20 (Baureihe 223), Reichsbahn-Abteilwagen mit Steuerwagen, rote Doppelstockwagen mit Steuerwagen, 750-mm-Dampflok nach Baureihe 99.77-79 mit Schmalspurwagen, elektrische Triebzüge nach Baureihe 1440 (Drei- und Fünfteiler) und 1440.4 mit Akku. Texturen entstehen im Code.

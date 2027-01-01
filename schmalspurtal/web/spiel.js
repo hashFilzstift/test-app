@@ -15,6 +15,8 @@ import { Tageslauf } from './licht.js';
 import { texturenErzeugen, stoffStufe, uni } from './stoffe.js';
 import { ton } from './ton.js';
 import { Betrieb } from './betrieb.js';
+import { Fuehrerstand } from './fuehrerstand.js';
+import { Ziele } from './ziele.js';
 
 const $ = id => document.getElementById(id);
 const SCHLUESSEL = 'schmalspurtal-sachsen', ALT = 'schmalspurtal1'; // der Stand des alten Modus bleibt unter seinem Namen liegen
@@ -130,12 +132,12 @@ class Spiel {
     const n = this.scheiben = Math.max(1, Math.ceil(zeit)), t = performance.now(); for (let i = 0; i < n; i++) { this.betriebTick(zeit / n); this.minute += zeit / n / 60; if (i && performance.now() - t > 7) break; }
   }
   bild(dt) {
-    if (this.laeuft) { this.ablauf(dt * this.zeit); this.uhr = (this.uhr ?? 0) + dt; if (this.uhr > 0.25) { this.uhr = 0; $('uhr').textContent = uhrzeit(this.minute); } } else if (!this.karte.offen) this.kam.dreh += dt * 0.03;
+    if (this.laeuft) { if (!this.foto?.steht) this.ablauf(dt * this.zeit); this.uhr = (this.uhr ?? 0) + dt; if (this.uhr > 0.25) { this.uhr = 0; $('uhr').textContent = uhrzeit(this.minute); } } else if (!this.karte.offen) this.kam.dreh += dt * 0.03;
     if (this.karte.offen) { this.karte.zeichnen(); return; }
-    this.fliegen(dt); if (this.folgt) this.folgeStellen(dt); this.kameraStellen(dt); this.zeichnen(dt); this.ueberlagern();
+    this.fliegen(dt); if (this.folgt) this.folgeStellen(this.foto?.steht ? 0 : dt); if (this.hand) this.pultZeigen(); this.kameraStellen(dt); this.zeichnen(dt); this.ueberlagern();
   }
   zeichnen(dt) {
-    uni.zeit.value += dt; this.tageslauf.aktuell(dt, this.minute);
+    uni.zeit.value += dt; this.tageslauf.aktuell(dt, this.foto?.minute ?? this.minute);
     const k = this.auge, W = this.welt, r = this.renderer; this.sichtNeu(); this.blick.neu(k);
     if (verschieben(k.position.x, k.position.z)) { W.verschieben(); this.oberleitung.verschieben(); this.blick.nr++; }
     W.aktuell(k, this.sicht, this.flug || this.folgt ? 5 : 4); this.gleisbild.aktuell(k, this.blick); this.strassenbild.aktuell(k); this.oberleitung.aktuell(k); W.haeuser.aktuell(this.blick, this.kam); W.natur.aktuell(this.blick, this.kam, k); W.wasser.aktuell(k, this.blick, this.sicht); if (!this.pruefung) this.betriebZeichnen(dt);
@@ -147,18 +149,19 @@ class Spiel {
     this.info = { aufrufe: r.info.render.calls, dreiecke: r.info.render.triangles };
   }
   kameraStellen(dt) {
-    const k = this.kam, c = Math.cos(k.neig) * k.weit, W = this.welt;
+    const k = this.kam, c = Math.cos(k.neig) * k.weit, W = this.welt, stand = this.hand?.sicht === 'vorn';
+    if (stand) this.standSicht(dt); else {
     if (!this.flug && !this.folgt) k.y = misch(k.y, W.oben(k.x, k.z), dt ? Math.min(1, dt * 5) : 1);
     this.auge.position.set(k.x + Math.sin(k.dreh) * c, k.y + Math.sin(k.neig) * k.weit, k.z + Math.cos(k.dreh) * c);
-    this.auge.position.y = Math.max(this.auge.position.y, W.oben(this.auge.position.x, this.auge.position.z) + 2.5); this.auge.lookAt(k.x, k.y, k.z);
+    this.auge.position.y = Math.max(this.auge.position.y, W.oben(this.auge.position.x, this.auge.position.z) + (this.foto ? 0.5 : 2.5)); this.auge.lookAt(k.x, k.y, k.z); }
     // Von weit oben ist die Sicht klarer und reicht weiter
     uni.dunst.value = 0.0006 / (1 + Math.max(0, k.weit - 200) / 1200); W.haeuser.weite = STUFEN[this.stufe].orte + Math.max(0, k.weit - 300) * 1.25; W.sichtweite = 4200 + klemme((k.weit - 200) * 1.5, 0, 2000); this.gleisbild.sicht = 2400 + k.weit;
     // Bei offener Tafel rückt der Blickpunkt in den freien Teil des Bildes.
-    const hoch = innerHeight > innerWidth, auf = !$('blatt').hidden, ziel = auf && hoch ? $('blatt').offsetHeight * 0.5 : 0, quer = auf && !hoch ? -$('blatt').offsetWidth * 0.5 : 0;
+    const hoch = innerHeight > innerWidth, auf = !$('blatt').hidden, ziel = this.hand ? $('pult').offsetHeight * 0.42 : auf && hoch ? $('blatt').offsetHeight * 0.5 : 0, quer = auf && !hoch ? -$('blatt').offsetWidth * 0.5 : 0;
     this.versatz = misch(this.versatz ?? 0, ziel, Math.min(1, dt * 6)); this.versatzX = misch(this.versatzX ?? 0, quer, Math.min(1, dt * 6));
     this.auge.setViewOffset(innerWidth, innerHeight, this.versatzX, this.versatz, innerWidth, innerHeight); this.auge.updateMatrixWorld();
     // Nahe Schatten scharf: Je näher die Kamera, desto kürzer reicht die Schattenkarte.
-    const nah = klemme(k.weit * 0.05, 0.3, 14), weit = klemme(k.weit * 2.1 + 30, 70, 700), fov = hoch ? 56 : 44;
+    const nah = stand ? 0.25 : klemme(k.weit * 0.05, this.foto ? 0.1 : 0.3, 14), weit = klemme(k.weit * 2.1 + 30, 70, 700), fov = this.foto?.fov ?? (stand ? hoch ? 64 : 50 : hoch ? 56 : 44);
     if (Math.abs(this.auge.near - nah) > nah * 0.1 || this.auge.fov !== fov) { this.auge.near = nah; this.auge.fov = fov; this.auge.updateProjectionMatrix(); }
     this.himmel.licht.shadow.camera.far = weit; W.natur.schattenWeite = weit + 20;
     { const s = this.himmel.licht.shadow, l = this.himmel.licht.position; W.natur.nahKamera = s.getCamera(0); W.natur.schattenNah = ((nah + weit) / 2 + Math.sqrt(nah * weit)) / 2 * 1.35 + 14 * Math.hypot(l.x, l.z) / Math.max(0.12, l.y); }
@@ -198,7 +201,7 @@ class Spiel {
     }
     for (; i < this.schildKn.length; i++) this.schildKn[i].style.display = 'none';
   }
-  melden(text, id = text, dauer = 2400) { if (this.meldungen.has(id)) return; const m = document.createElement('div'); m.textContent = text; $('meldungen').append(m); this.meldungen.set(id, m); setTimeout(() => { m.remove(); this.meldungen.delete(id); }, dauer); }
+  melden(text, id = text, dauer = 2400) { if (this.meldungen.has(id)) return; while (this.meldungen.size > 2) { const [k, a] = this.meldungen.entries().next().value; a.remove(); this.meldungen.delete(k); } const m = document.createElement('div'); m.textContent = text; $('meldungen').append(m); this.meldungen.set(id, m); setTimeout(() => { m.remove(); this.meldungen.delete(id); }, dauer); }
 
   // ---------- Eingabe ----------
   eingabe() {
@@ -207,11 +210,12 @@ class Spiel {
     f.addEventListener('pointerdown', e => { f.setPointerCapture(e.pointerId); z.set(e.pointerId, { x: e.clientX, y: e.clientY }); if (z.size === 1) { bewegt = 0; tasten = e.button; } else bewegt = 99; });
     f.addEventListener('pointermove', e => {
       const p = z.get(e.pointerId); if (!p) return; const dx = e.clientX - p.x, dy = e.clientY - p.y, k = this.kam;
-      if (z.size === 1) { bewegt += Math.hypot(dx, dy); if (bewegt < 9) return; if (tasten === 2 || this.flug || this.folgt) { k[this.flug ? 'off' : 'dreh'] -= dx * 0.006; k.neig = klemme(k.neig + dy * 0.005, 0.1, 1.45); } else this.schieben(dx, dy); }
+      if (this.hand?.sicht === 'vorn') { const H = this.hand; H.dreh = klemme(H.dreh - dx * 0.005, -1.7, 1.7); H.neig = klemme(H.neig + dy * 0.004, -0.5, 0.6); H.ruhe = 0; bewegt = 99; }
+      else if (z.size === 1) { bewegt += Math.hypot(dx, dy); if (bewegt < 9) return; if (tasten === 2 || this.flug || this.folgt) { k[this.flug ? 'off' : 'dreh'] -= dx * 0.006; k.neig = klemme(k.neig + dy * 0.005, this.foto ? -0.15 : 0.1, 1.45); } else this.schieben(dx, dy); }
       else if (z.size === 2) {
         const q = [...z.entries()].find(([i]) => i !== e.pointerId)[1], v = { x: p.x - q.x, y: p.y - q.y }, n = { x: e.clientX - q.x, y: e.clientY - q.y };
-        k.weit = klemme(k.weit * Math.hypot(v.x, v.y) / Math.max(20, Math.hypot(n.x, n.y)), 12, WEIT); let w = Math.atan2(n.y, n.x) - Math.atan2(v.y, v.x); if (w > Math.PI) w -= 2 * Math.PI; if (w < -Math.PI) w += 2 * Math.PI;
-        k[this.flug ? 'off' : 'dreh'] += w; k.neig = klemme(k.neig + dy * 0.0025, 0.1, 1.45);
+        k.weit = klemme(k.weit * Math.hypot(v.x, v.y) / Math.max(20, Math.hypot(n.x, n.y)), this.foto ? 4 : 12, WEIT); let w = Math.atan2(n.y, n.x) - Math.atan2(v.y, v.x); if (w > Math.PI) w -= 2 * Math.PI; if (w < -Math.PI) w += 2 * Math.PI;
+        k[this.flug ? 'off' : 'dreh'] += w; k.neig = klemme(k.neig + dy * 0.0025, this.foto ? -0.15 : 0.1, 1.45);
       }
       p.x = e.clientX; p.y = e.clientY;
     });
@@ -222,7 +226,7 @@ class Spiel {
   }
   proPixel() { return 2 * this.kam.weit * Math.tan(this.auge.fov * Math.PI / 360) / innerHeight; }
   schieben(dx, dy) { const k = this.kam, m = this.proPixel(), s = Math.sin(k.dreh), c = Math.cos(k.dreh), v = dy * m / Math.max(0.35, Math.sin(k.neig)); k.x = klemme(k.x - c * dx * m - s * v, -116000, 120000); k.z = klemme(k.z + s * dx * m - c * v, -83000, 88000); }
-  tippen(p) { if (!this.laeuft) return; if (p) { const a = []; for (const z of this.leitung.zuege) if (z.weit < 1500) for (let s = 0; s < z.lang; s += 12) { z.bei(z.s - s, a); if (Math.hypot(a[0] - p.x, a[2] - p.z) < Math.max(5, this.proPixel() * 26)) return this.zeigeZug(z); } } const e = p && !this.flug && this.gleise.nah(p.x, p.z, klemme(this.proPixel() * 18, 5, 60)) && this.strecken.bei(p.x, p.z, 260); if (e) { ton.klick(); this.zeigeAbschnitt(e); } else this.schliessen(); }
+  tippen(p) { if (this.foto) { document.body.classList.remove('rein'); return; } if (!this.laeuft || this.hand) return; if (p) { const a = []; for (const z of this.leitung.zuege) if (z.weit < 1500) for (let s = 0; s < z.lang; s += 12) { z.bei(z.s - s, a); if (Math.hypot(a[0] - p.x, a[2] - p.z) < Math.max(5, this.proPixel() * 26)) return this.zeigeZug(z); } } const e = p && !this.flug && this.gleise.nah(p.x, p.z, klemme(this.proPixel() * 18, 5, 60)) && this.strecken.bei(p.x, p.z, 260); if (e) { ton.klick(); this.zeigeAbschnitt(e); } else this.schliessen(); }
 
   // ---------- Tafeln ----------
   zeigen(art, html) { this.blatt = art; const b = $('blatt'); b.innerHTML = html; b.hidden = false; b.scrollTop = 0; document.body.classList.add('blatt'); }
@@ -253,8 +257,8 @@ class Spiel {
   }
   zeigeMenue() { this.menueBlatt(); }
   menueBlatt() {
-    this.zeigen('menue', this.kopfzeile('Menü', 'Das Spiel speichert von selbst') + `<h3>Grafik</h3><div class="wahl drei">${REIHE.map(n => `<button data-t="grafik" data-w="${n}" aria-pressed="${n === this.stufe}">${STUFEN[n].name}</button>`).join('')}</div><div class="reihe"><button data-t="fps" aria-pressed="${this.zeigeFps}">Bildrate einblenden</button><button data-t="tag" aria-pressed="${!!this.immerTag}">Immer Tag</button><button data-t="leistung">Leistungstest</button></div>
-      <h3>So geht es</h3><ol class="hilfe"><li><b>Umsehen:</b> Mit einem Finger schieben, mit zwei Fingern zoomen, drehen und kippen.</li><li><b>Strecke kaufen:</b> Auf der Karte einen Bahnhof antippen, dann „Strecke kaufen nach …“. Stillgelegte Gleise sind verrostet und zugewachsen, nach dem Kauf werden sie instand gesetzt.</li><li><b>Zug kaufen:</b> Unter „Züge“ eine Gegend und einen Vorschlag nehmen oder Zugart, Bahnhöfe, Halte und Takt selbst wählen.</li><li><b>Oberleitung:</b> Elektrozüge ohne Akku brauchen Fahrdraht über der ganzen Strecke. Fehlt er, baust du ihn beim Zugkauf oder über einen angetippten Abschnitt. Akkuzüge fahren auch ohne Draht und laden unter Draht nach.</li><li><b>Fahren:</b> Züge fahren von selbst nach Fahrplan und lassen einander auf eingleisigen Strecken vorbei. Tippe einen Zug an und dann auf „Mitfahren“.</li><li><b>Güterzüge:</b> Sie fahren zwischen Güterbahnhöfen, auf der Karte orange markiert. Container- und Kesselwagenzüge brauchen Oberleitung und laden an beiden Enden.</li><li><b>Geld:</b> Fahrgäste zahlen nach Entfernung. Große Orte bringen mehr als kleine.</li><li><b>Zeitraffer:</b> Der Knopf oben rechts beschleunigt bis 240×. Ab 60× siehst du am meisten auf der Karte.</li><li><b>Straßen:</b> Alle öffentlichen Straßen und die Häuser stehen an ihrer echten Stelle. An Bahnübergängen schließen die Schranken, wenn ein Zug kommt.</li><li><b>Gleisplan:</b> Zoome auf der Karte weit hinein, dann siehst du jedes einzelne Gleis.</li></ol>
+    this.zeigen('menue', this.kopfzeile('Menü', 'Das Spiel speichert von selbst') + `<div class="reihe"><button data-t="foto">Fotomodus</button></div><h3>Grafik</h3><div class="wahl drei">${REIHE.map(n => `<button data-t="grafik" data-w="${n}" aria-pressed="${n === this.stufe}">${STUFEN[n].name}</button>`).join('')}</div><div class="reihe"><button data-t="fps" aria-pressed="${this.zeigeFps}">Bildrate einblenden</button><button data-t="tag" aria-pressed="${!!this.immerTag}">Immer Tag</button><button data-t="leistung">Leistungstest</button></div>
+      <h3>So geht es</h3><ol class="hilfe"><li><b>Umsehen:</b> Mit einem Finger schieben, mit zwei Fingern zoomen, drehen und kippen.</li><li><b>Strecke kaufen:</b> Auf der Karte einen Bahnhof antippen, dann „Strecke kaufen nach …“. Stillgelegte Gleise sind verrostet und zugewachsen, nach dem Kauf werden sie instand gesetzt.</li><li><b>Zug kaufen:</b> Unter „Züge“ eine Gegend und einen Vorschlag nehmen oder Zugart, Bahnhöfe, Halte und Takt selbst wählen.</li><li><b>Oberleitung:</b> Elektrozüge ohne Akku brauchen Fahrdraht über der ganzen Strecke. Fehlt er, baust du ihn beim Zugkauf oder über einen angetippten Abschnitt. Akkuzüge fahren auch ohne Draht und laden unter Draht nach.</li><li><b>Fahren:</b> Züge fahren von selbst nach Fahrplan und lassen einander auf eingleisigen Strecken vorbei. Tippe einen Zug an und dann auf „Mitfahren“.</li><li><b>Selbst fahren:</b> Zug antippen, „Selbst fahren“. Hebel nach oben beschleunigt, nach unten bremst. Halte das Tempolimit am roten Zeiger, bremse rechtzeitig am Bahnsteig und öffne die Türen. Für gutes Fahren gibt es Sterne und Geld.</li><li><b>Aufträge:</b> Drei Aufträge laufen immer gleichzeitig und bringen Geld und einen höheren Rang.</li><li><b>Güterzüge:</b> Sie fahren zwischen Güterbahnhöfen, auf der Karte orange markiert. Container- und Kesselwagenzüge brauchen Oberleitung und laden an beiden Enden.</li><li><b>Geld:</b> Fahrgäste zahlen nach Entfernung. Große Orte bringen mehr als kleine.</li><li><b>Zeitraffer:</b> Der Knopf oben rechts beschleunigt bis 240×. Ab 60× siehst du am meisten auf der Karte.</li><li><b>Straßen:</b> Alle öffentlichen Straßen und die Häuser stehen an ihrer echten Stelle. An Bahnübergängen schließen die Schranken, wenn ein Zug kommt.</li><li><b>Gleisplan:</b> Zoome auf der Karte weit hinein, dann siehst du jedes einzelne Gleis.</li></ol>
       <h3>Maßstab</h3><p class="hin">Alles ist im Maßstab 1:1. Fahrzeiten sind so lang wie in echt, dafür gibt es den Zeitraffer.</p>
       <h3>Kartendaten</h3><p class="hin">© OpenStreetMap-Mitwirkende, Lizenz ODbL 1.0 (openstreetmap.org/copyright), Stand ${sauber(String(this.land.stand).slice(0, 10).split('-').reverse().join('.'))}. Höhen: Copernicus DEM GLO-30, © DLR e.V. 2010-2014 und © Airbus Defence and Space GmbH 2014-2018, bereitgestellt im Rahmen von COPERNICUS durch die Europäische Union und die ESA. </p>
       <div class="reihe"><button data-t="titel">Zum Titelbild</button></div>`);
@@ -268,12 +272,12 @@ class Spiel {
     $('k-zu').onclick = () => { ton.klick(); this.schliessen(); this.karte.zu(); if (this.waehlt) { this.waehlt = false; document.body.classList.remove('waehlt'); } };
     $('k-ganz').onclick = () => { ton.klick(); this.karte.auf(); };
     $('k-suche').onclick = () => this.zeigeSuche();
-    document.querySelectorAll('#modi button').forEach(b => { b.onclick = () => { ton.klick(); if (b.dataset.m === 'karte') { this.schliessen(); this.karte.auf({ x: this.kam.x, z: this.kam.z }); } else if (b.dataset.m === 'suche') this.zeigeSuche(); else if (b.dataset.m === 'zuege') this.zeigeZuege(); else this.zeigeMenue(); }; });
+    document.querySelectorAll('#modi button').forEach(b => { b.onclick = () => { ton.klick(); if (b.dataset.m === 'karte') { this.schliessen(); this.karte.auf({ x: this.kam.x, z: this.kam.z }); } else if (b.dataset.m === 'suche') this.zeigeSuche(); else if (b.dataset.m === 'zuege') this.zeigeZuege(); else if (b.dataset.m === 'ziele') this.zeigeZiele(); else this.zeigeMenue(); }; });
     const wahl = $('tempowahl'), zu = () => { wahl.hidden = true; $('tempo').setAttribute('aria-expanded', 'false'); }; wahl.innerHTML = TEMPO.map(t => `<button data-z="${t}">${t}×</button>`).join('');
     $('tempo').onclick = () => { ton.klick(); if (!wahl.hidden) return zu(); for (const k of wahl.children) k.setAttribute('aria-pressed', +k.dataset.z === this.zeit); wahl.hidden = false; $('tempo').setAttribute('aria-expanded', 'true'); };
     wahl.onclick = e => { const k = e.target.closest('button'); if (!k) return; ton.klick(); this.zeit = +k.dataset.z; $('tempo').textContent = this.zeit + '×'; zu(); }; addEventListener('pointerdown', e => { if (!wahl.hidden && !e.target.closest('#tempowahl,#tempo')) zu(); }, { capture: true });
     $('laut').onclick = () => { ton.schalten(!ton.an); $('laut').innerHTML = icon(ton.an ? 'laut' : 'stumm'); $('laut').setAttribute('aria-label', ton.an ? 'Ton aus' : 'Ton an'); };
-    $('f-ende').onclick = () => { ton.klick(); this.flugEnde(); };
+    this.fuehrerstandTasten(); this.fotoTasten(); $('f-ende').onclick = () => { ton.klick(); this.flugEnde(); };
     $('blatt').addEventListener('click', ev => {
       const k = ev.target.closest('[data-t]'); if (!k) return; const w = k.dataset.w, m = this.markiert; ton.klick();
       const hin = (x, z, weit) => { this.schliessen(); this.karte.zu(); this.springen(x, z, weit); this.kam.neig = 0.5; this.vollLaden(); };
@@ -294,7 +298,7 @@ class Spiel {
     });
   }
 }
-Object.assign(Spiel.prototype, Betrieb);
+Object.assign(Spiel.prototype, Betrieb, Fuehrerstand, Ziele);
 const fehler = (e, t) => { console.error(e); document.querySelector('#titel p').textContent = t; };
 (async () => {
   let land; try { land = await landLaden(); } catch (e) { return fehler(e, 'Die Kartendaten konnten nicht gelesen werden.'); }

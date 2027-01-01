@@ -56,6 +56,7 @@ export const ton = {
   },
   muenze() { this.klang([1318], 0.12, 0.05); this.klang([1760], 0.22, 0.05, 'sine', 0.08); },
   bauen() { this.stoss(420, 0.12, 0.5, 2); setTimeout(() => this.stoss(1500, 0.09, 0.3, 6), 90); },
+  warnung() { this.klang([620], 0.5, 0.16, 'square'); this.klang([620], 0.5, 0.16, 'square', 0.6); },
   klick() { this.stoss(1900, 0.05, 0.22, 5); },
 /** Rollgeräusch des nächsten Zuges. */
   rollen(naehe, tempo) { if (!rolle) return; const t = c.currentTime; rolle.f.frequency.setTargetAtTime(260 + tempo * 14, t, 0.4); rolle.g.gain.setTargetAtTime(naehe * Math.min(1, tempo / 30) * 0.3, t, 0.3); },
