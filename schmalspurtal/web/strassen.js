@@ -6,7 +6,7 @@ import { zahlen } from './land.js';
 import { DECKE } from './erde.js';
 import { U } from './ursprung.js';
 
-const Z = 200, NAH = 400, FERN = 1600, key = (i, j) => (i + 5000) * 16384 + j + 5000;
+const Z = 200, NAH = 640, FERN = 3200, key = (i, j) => (i + 5000) * 16384 + j + 5000;
 const HALB = [5.6, 4, 3.75, 3.4, 3, 2.5, 2.7, 2.3];
 
 /** Alle Straßen als Zahlenfelder, nach Kacheln sortiert. */
@@ -87,7 +87,7 @@ const MITTE = /* glsl */`
 }`;
 /** Aus der Ferne rückt die Fahrbahn in der Tiefe nach vorn, damit grobes Gelände sie nicht verschluckt. */
 function strassenStoff(von, bis) {
-  const ring = { value: new THREE.Vector2(von, bis) }, m = gemeinsam(new THREE.MeshStandardMaterial({ polygonOffset: von > 0, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }), { v: KOPF.v, f: KOPF.f, b: 'vGl = gl; vA = art2;' }, MITTE), alt = m.onBeforeCompile;
+  const ring = { value: new THREE.Vector2(von, bis) }, m = gemeinsam(new THREE.MeshStandardMaterial({ polygonOffset: von > 0, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }), { v: KOPF.v, f: KOPF.f, b: 'vGl = gl; vA = art2;' }, MITTE, { SCHNEE: '0.42' }), alt = m.onBeforeCompile;
   m.onBeforeCompile = s => { alt(s); s.uniforms.ring = ring; s.vertexShader = s.vertexShader.replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\n{ vec3 w = (modelMatrix * vec4(transformed, 1.0)).xyz, r = cameraPosition - w; float d = length(r), k = min(14.0, max(0.0, d - 90.0) * 0.012); vec4 q = projectionMatrix * viewMatrix * vec4(w + r / d * k, 1.0); gl_Position.z = q.z / q.w * gl_Position.w; }'); };
   m.ring = ring; return m;
 }

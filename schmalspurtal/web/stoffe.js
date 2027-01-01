@@ -118,12 +118,13 @@ export const LAMPEN = 14;
 const feldVon = (n, f) => ({ value: Array.from({ length: n }, f) });
 export const uni = {
   tag: { value: 1 }, nacht: { value: 0 }, abend: { value: 0 }, hell: { value: 1 }, fensterAn: { value: 0.7 }, licht: { value: sonne.clone() }, lichtFarbe: { value: new THREE.Color('#ffe9c8') }, lichtStark: { value: 1 },
+  wolken: { value: 0 }, nass: { value: 0 }, schnee: { value: 0 }, herbst: { value: 0 }, kahl: { value: 0 },
   lampen: { value: 0 }, lampeOrt: feldVon(LAMPEN, () => new THREE.Vector4()), lampeRichtung: feldVon(LAMPEN, () => new THREE.Vector4()),
   mittel: feldVon(LISTE.length, () => new THREE.Vector4(0.5, 0.5, 0.5, 0.5)), feinBis: { value: new THREE.Vector2(260, 380) }, tFarbe: { value: null }, tNorm: { value: null }, zeit: { value: 0 }, sonne: { value: sonne }, dunst: { value: 0.0006 }, waldWeite: { value: 560 }, loch: { value: Array.from({ length: 6 }, () => new THREE.Vector3(1e7, 0, 1e7)) }, lochRichtung: { value: Array.from({ length: 6 }, () => new THREE.Vector2(1, 0)) },
   skala: { value: LISTE.map(l => 1 / l[1]) }, metall: { value: LISTE.map(l => l[2]) }, staerke: { value: LISTE.map(l => l[3]) },
 };
 export const LUFT = /* glsl */`
-uniform vec3 sonne; uniform float dunst, tag, nacht, abend, hell;
+uniform vec3 sonne; uniform float dunst, tag, nacht, abend, hell, wolken;
 vec3 himmelFarbe(vec3 d) {
   float h = max(d.y, 0.0), s = max(dot(d, sonne), 0.0);
   vec3 c = mix(vec3(0.5, 0.68, 0.88), vec3(0.06, 0.18, 0.48), pow(h, 0.5));
@@ -132,8 +133,9 @@ vec3 himmelFarbe(vec3 d) {
   // Dämmerung: warmes Band am Horizont, am stärksten bei der Sonne
   vec2 a = normalize(d.xz + 1e-5), b = normalize(sonne.xz + 1e-5); float zu = 0.5 + 0.5 * dot(a, b);
   vec3 n = mix(vec3(0.016, 0.027, 0.052), vec3(0.004, 0.0075, 0.021), pow(h, 0.5));
+  c = mix(c, mix(vec3(0.66, 0.69, 0.72), vec3(0.4, 0.44, 0.49), pow(h, 0.6)), wolken * 0.93); // bedeckter Himmel
   c = mix(n, c, tag * mix(1.0, 0.72, abend));
-  c += (vec3(1.0, 0.36, 0.1) * exp(-h * 7.0) * (0.12 + 0.75 * zu * zu * zu) + vec3(0.55, 0.16, 0.24) * exp(-h * 2.6) * 0.16 * (0.4 + zu)) * abend * (0.35 + 0.65 * tag);
+  c += (vec3(1.0, 0.36, 0.1) * exp(-h * 7.0) * (0.12 + 0.75 * zu * zu * zu) + vec3(0.55, 0.16, 0.24) * exp(-h * 2.6) * 0.16 * (0.4 + zu)) * abend * (0.35 + 0.65 * tag) * (1.0 - wolken * 0.85);
   return c;
 }
 /** Farbe und Dichte des Dunstes; ändert sich langsam, deshalb genügt ein Wert je Ecke. */
@@ -151,7 +153,7 @@ attribute vec3 livree;
 `;
 const KOPF_F = /* glsl */`
 precision highp sampler2DArray;
-uniform float fensterAn; uniform int lampen; uniform vec4 lampeOrt[${LAMPEN}], lampeRichtung[${LAMPEN}];
+uniform float fensterAn, schnee, nass; uniform int lampen; uniform vec4 lampeOrt[${LAMPEN}], lampeRichtung[${LAMPEN}];
 uniform sampler2DArray tFarbe, tNorm; uniform float skala[${LISTE.length}], metall[${LISTE.length}], staerke[${LISTE.length}];
 varying float vArt; varying vec3 vOrt; varying vec3 vObjN; varying vec3 vWelt; varying vec4 vDunst;
 ${LUFT}
@@ -176,6 +178,22 @@ vec3 beulen(vec3 n, vec2 b, vec2 dx, vec2 dy) {
   return normalize(n + (T * b.x + B * b.y) * inversesqrt(q));
 }`;
 
+/** Schnee liegt auf allem, was nach oben zeigt, im Gebirge mehr; Nässe macht dunkel und glänzend. SCHNEE ist der Anteil, den eine Oberfläche annimmt. */
+const WITTERUNG = /* glsl */`
+if (schnee > 0.002 || nass > 0.002) {
+  vec3 oben = inverseTransformDirection(normal, viewMatrix); float anteil = 1.0;
+  #ifdef SCHNEE
+  anteil = SCHNEE;
+  #endif
+  #ifdef LIVREE
+  anteil *= int(vArt + 0.5) == ${ART.dach} ? 1.0 : 0.3;
+  #endif
+  if (int(vArt + 0.5) == ${ART.stahl} || int(vArt + 0.5) == ${ART.guss}) anteil *= 0.2;
+  float rausch = texture(tNorm, vec3(vWelt.xz * 0.11, ${ART.erde}.0)).b * 0.6 + texture(tNorm, vec3(vWelt.zx * 0.017, ${ART.glatt}.0)).b * 0.4, q = clamp(schnee * 1.5 - 0.35 + (vWelt.y - 250.0) * 0.0011 * schnee, 0.0, 1.25) * anteil;
+  float w = smoothstep(0.62, 0.82, oben.y * 0.55 + q * 0.5 + (rausch - 0.5) * 0.45) * smoothstep(0.0, 0.25, q);
+  float n = nass * smoothstep(0.2, 0.9, oben.y); diffuseColor.rgb *= 1.0 - 0.34 * n; roughnessFactor = mix(roughnessFactor, roughnessFactor * 0.42, n);
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.8, 0.84, 0.9), w); roughnessFactor = mix(roughnessFactor, 0.75, w); metalnessFactor *= 1.0 - w;
+}`;
 let schluessel = 0;
 function gemeinsam(m, kopf, mitte, define = {}) {
   const nr = 'stoff' + schluessel++; m.customProgramCacheKey = () => nr; // sonst hält three.js alle für dasselbe Programm
@@ -187,7 +205,7 @@ function gemeinsam(m, kopf, mitte, define = {}) {
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvOrt = position;\n' + (kopf.b ?? ''))
       .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\n#ifdef USE_INSTANCING\nvWelt = (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).xyz;\n#else\nvWelt = (modelMatrix * vec4(transformed, 1.0)).xyz;\n#endif\nvDunst = dunstWert(vWelt - cameraPosition);');
     s.fragmentShader = s.fragmentShader.replace('#include <lights_physical_pars_fragment>', '#include <lights_physical_pars_fragment>\n' + MATT).replace('#include <normal_pars_fragment>', '#include <normal_pars_fragment>\n' + KOPF_F + (kopf.f ?? ''))
-      .replace('#include <normal_fragment_maps>', mitte)
+      .replace('#include <normal_fragment_maps>', mitte + WITTERUNG)
       .replace('#include <opaque_fragment>', 'if (lampen > 0) outgoingLight += diffuseColor.rgb * lampenLicht(vWelt, inverseTransformDirection(normal, viewMatrix));\noutgoingLight = mix(outgoingLight, vDunst.rgb, vDunst.a);\n#include <opaque_fragment>');
   };
   return m;

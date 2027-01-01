@@ -1,5 +1,5 @@
 // Alle Geräusche werden im Gerät erzeugt, es gibt keine Tondateien.
-let c = null, laut = null, rausch = null, motor = null, elektro = null, kessel = null, rolle = null;
+let c = null, tropfen = null, laut = null, rausch = null, motor = null, elektro = null, kessel = null, rolle = null;
 const ARBEITSSPIEL = 0.2, SPIELE = 8; // Sechzehnzylinder im Leerlauf bei 600 Umdrehungen: 16 Zündungen in 0,2 s
 /** Schleife aus Zündschlägen, jeder Zylinder klingt etwas anders. Schneller abgespielt ergibt sie höhere Drehzahlen. */
 function zuendungen(c) {
@@ -57,6 +57,7 @@ export const ton = {
   muenze() { this.klang([1318], 0.12, 0.05); this.klang([1760], 0.22, 0.05, 'sine', 0.08); },
   bauen() { this.stoss(420, 0.12, 0.5, 2); setTimeout(() => this.stoss(1500, 0.09, 0.3, 6), 90); },
   warnung() { this.klang([620], 0.5, 0.16, 'square'); this.klang([620], 0.5, 0.16, 'square', 0.6); },
+  regen(s) { if (!c) return; if (!tropfen) { if (s < 0.01) return; const q = c.createBufferSource(), f = c.createBiquadFilter(), h = c.createBiquadFilter(), g = c.createGain(); q.buffer = rausch; q.loop = true; f.type = 'lowpass'; f.frequency.value = 5200; h.type = 'highpass'; h.frequency.value = 900; g.gain.value = 0; q.connect(f).connect(h).connect(g).connect(laut); q.start(0, 0.37); tropfen = g; } tropfen.gain.setTargetAtTime(s * 0.05, c.currentTime, 0.5); },
   klick() { this.stoss(1900, 0.05, 0.22, 5); },
 /** Rollgeräusch des nächsten Zuges. */
   rollen(naehe, tempo) { if (!rolle) return; const t = c.currentTime; rolle.f.frequency.setTargetAtTime(260 + tempo * 14, t, 0.4); rolle.g.gain.setTargetAtTime(naehe * Math.min(1, tempo / 30) * 0.3, t, 0.3); },

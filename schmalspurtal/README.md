@@ -42,6 +42,12 @@ Der früher geplante Ausbau auf ganz Deutschland ist gestrichen, das Spiel bleib
 - `fuehrerstand.js`: Zug von Hand fahren. `vonHand` ersetzt in `Zug.tick` die Automatik, Fahrstraßen und Signale bleiben dieselben. Die Zugsicherung bremst bei zu hohem Tempo und vor Halt zeigenden Signalen; das Verhalten ist vereinfacht und keiner echten Bauart nachgebildet.
 - `ziele.js`: Aufträge mit Belohnung und Rang, Gewinn je Linie und Tag, Fotomodus mit freier Uhrzeit und Zoom. Alles steht im Spielstand unter `ziele`; Stände ohne diesen Teil laden weiter.
 
+## Wetter, Fahrgäste, Störungen
+
+- `wetter.js`: Wolken, Regen, Nebel, Schnee und vier Jahreszeiten. Schnee und Nässe liegen im gemeinsamen Schattierer (`WITTERUNG` in `stoffe.js`), Herbstlaub und kahle Bäume in `natur.js`. Kein echtes Wetter, sondern zufällig je Jahreszeit.
+- `leute.js`: Fahrgäste auf den Bahnsteigen in der Nähe der Kamera. Ihre Zahl folgt der Nachfrage und der Zeit seit dem letzten Zug.
+- `stoerung.js`: Baum im Gleis, Signalausfall, Zugschaden. Gesperrte Gleise sind in `bahn.wer` mit -7 belegt, `bahn.meiden` lässt die Wegsuche umleiten. Häufigkeit, Dauer und Kosten sind Spielwerte.
+
 ## Fahrzeuge
 
 Alle Fahrzeuge sind in `fahrzeuge.js`, `zuege4.js`, `zuege5.js` und `verkehr.js` selbst im Code modelliert, an Vorbilder angelehnt und ohne Logos oder Schriftzüge: Diesellok nach Siemens ER20 (Baureihe 223), Reichsbahn-Abteilwagen mit Steuerwagen, rote Doppelstockwagen mit Steuerwagen, 750-mm-Dampflok nach Baureihe 99.77-79 mit Schmalspurwagen, elektrische Triebzüge nach Baureihe 1440 (Drei- und Fünfteiler) und 1440.4 mit Akku. Texturen entstehen im Code.

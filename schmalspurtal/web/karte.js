@@ -69,7 +69,7 @@ export class Karte {
     const g = this.g, m = this.m, da = new Map(); g.font = `bold 11px ${SCHRIFT}`; if (m < 0.0028) return; for (const a of [true, false]) { if (!a && m < 0.0075) break; for (const [x_, z_, n] of this.schilder ?? []) { if (n[0] === 'A' !== a) continue; const [x, y] = this.bild(x_, z_); if (x < 20 || y < 60 || x > B - 20 || y > H - 90) continue; const l = da.get(n) ?? da.set(n, []).get(n); if (l.some(q => Math.hypot(q[0] - x, q[1] - y) < 210)) continue; const t = a ? n.replace(/^A ?/, 'A ') : n.replace(/^B ?/, ''), b = g.measureText(t).width / 2 + 5, r = [x - b, y - 8, x + b, y + 8]; if (!frei(r)) continue; l.push([x, y]); belegt.push(r); g.beginPath(); g.roundRect(r[0], r[1], b * 2, 16, a ? 5 : 2); g.fillStyle = a ? '#1f5fae' : '#f5cf2e'; g.fill(); g.lineWidth = 1.2; g.strokeStyle = a ? '#fff' : '#2a2a22'; g.stroke(); g.fillStyle = a ? '#fff' : '#1c1c18'; g.fillText(t, x, y + 0.5); } }
   }
   zeichnen() {
-    const B = innerWidth, H = innerHeight, D = Math.min(devicePixelRatio || 1, 2), sp = this.sp, wahl = sp.markiert, jetzt = [this.x, this.z, this.m, B, H, D, wahl?.id, wahl?.name, sp.bahn.nr, sp.vorschau?.length, sp.leitung.zuege.map(z => Math.round(z.s * this.m)).join('/')].join(); if (jetzt === this.alt) return; this.alt = jetzt;
+    const B = innerWidth, H = innerHeight, D = Math.min(devicePixelRatio || 1, 2), sp = this.sp, wahl = sp.markiert, jetzt = [this.x, this.z, this.m, B, H, D, wahl?.id, wahl?.name, sp.bahn.nr, sp.vorschau?.length, sp.leitung.zuege.map(z => Math.round(z.s * this.m)).join('/'), sp.stoer?.von].join(); if (jetzt === this.alt) return; this.alt = jetzt;
     const g = this.g, m = this.m, L = sp.land, S = sp.strecken; this.hb = B / 2; this.hh = H / 2; if (this.c.width !== Math.round(B * D) || this.c.height !== Math.round(H * D)) { this.c.width = Math.round(B * D); this.c.height = Math.round(H * D); }
     g.setTransform(D, 0, 0, D, 0, 0); g.fillStyle = '#dfe3d4'; g.fillRect(0, 0, B, H); g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high'; this.relief ??= this.grund();
     const [x0, z0] = this.welt(0, 0), [x1, z1] = this.welt(B, H), q = L.hoehen, [bx, by] = this.bild(q.x0, q.z0); g.drawImage(this.relief, bx, by, q.b * q.s * m, q.h * q.s * m);
@@ -97,6 +97,7 @@ export class Karte {
     // Züge
     // Güterbahnhöfe: orange Kiste neben dem Bahnhof, nah auch mit Namen
     if (m > 0.0016) for (const q of GUETER) { const h = sp.halt(q.ort); if (!h) continue; const [x, y] = this.bild(h.x, h.z); if (x < -80 || y < -20 || x > B + 80 || y > H + 20) continue; g.fillStyle = '#d9771e'; g.strokeStyle = '#fff'; g.lineWidth = 1.6; g.setLineDash([]); g.beginPath(); g.rect(x + 7, y + 3, 12, 8); g.fill(); g.stroke(); g.beginPath(); g.moveTo(x + 13, y + 3); g.lineTo(x + 13, y + 11); g.stroke(); if (m > 0.014) { g.font = `600 11px ${SCHRIFT}`; g.textAlign = 'left'; g.lineWidth = 3; g.strokeStyle = '#fbfaf6'; g.strokeText(q.name, x + 23, y + 8); g.fillStyle = '#9c4d08'; g.fillText(q.name, x + 23, y + 8); g.textAlign = 'center'; } }
+    if (sp.stoer) { const [x, y] = this.bild(sp.stoer.x, sp.stoer.z); g.fillStyle = '#ffc12e'; g.strokeStyle = '#14243c'; g.lineWidth = 2; g.lineJoin = 'round'; g.beginPath(); g.moveTo(x, y - 15); g.lineTo(x + 14, y + 9); g.lineTo(x - 14, y + 9); g.closePath(); g.fill(); g.stroke(); g.fillStyle = '#14243c'; g.font = `bold 15px ${SCHRIFT}`; g.fillText('!', x, y + 2); }
     this.zugPunkte = []; for (const z of sp.leitung.zuege) { const p = z.mitte([]), [x, y] = this.bild(p[0], p[2]); if (x < -20 || y < -20 || x > B + 20 || y > H + 20) continue; this.zugPunkte.push([x, y, z]); g.fillStyle = z.farbe; g.strokeStyle = '#fff'; g.lineWidth = 2; g.beginPath(); g.roundRect(x - 9, y - 6, 18, 12, 4); g.fill(); g.stroke(); }
     // Blickpunkt der 3D-Ansicht
     if (sp.laeuft) { const k = sp.kam, [x, y] = this.bild(k.x, k.z); g.save(); g.translate(x, y); g.rotate(-k.dreh); g.fillStyle = '#ffd23f'; g.strokeStyle = '#14243c'; g.lineWidth = 1.5; g.beginPath(); g.moveTo(0, -13); g.lineTo(8, 8); g.lineTo(0, 3); g.lineTo(-8, 8); g.closePath(); g.fill(); g.stroke(); g.restore(); }
@@ -106,6 +107,7 @@ export class Karte {
     let best = null, d = 26; for (const p of this.punkte ?? []) { const q = Math.min(Math.hypot(p[0] - x, p[1] - y), Math.abs(p[0] - x) < 34 && y < p[1] && y > p[1] - 30 ? 22 : 99); if (q < d) { d = q; best = p[2]; } }
     for (const [a, b, z] of this.zugPunkte ?? []) if (Math.hypot(a - x, b - y) < Math.min(d, 20)) return this.sp.zeigeZug(z);
     if (best) return this.sp.zeigeHalt(best);
+    if (this.sp.stoer) { const [a, b] = this.bild(this.sp.stoer.x, this.sp.stoer.z); if (Math.hypot(a - x, b - y) < 24) return this.sp.zeigeStoerung(); }
     const [a, b] = this.welt(x, y), e = this.sp.strecken.bei(a, b, 14 / this.m); if (e) return this.sp.zeigeAbschnitt(e);
     this.sp.zeigeStelle(a, b);
   }

@@ -200,6 +200,7 @@ export class Zug {
 
   // ---------- Bewegung ----------
   tick(dt, min) {
+    if (this.defekt && !this.hand) { this.text = 'Steht mit Schaden'; if (this.v > 0) { const d = Math.min(this.v * dt, this.frei - this.s); this.v = Math.max(0, this.v - 0.7 * dt); this.s += d; this.winkel += d; this.gefahren += d; this.loslassen(); } return; }
     if (!this.fahrt) return this.stehen(dt, min); if (!this.ziel && this.zielS === undefined) this.routen(false); const B = this.bahn, brems = this.v * this.v / 2 / BREMS;
     if (this.zielS === undefined && this.frei - this.s < brems + 500 + this.v * 6 && this.lt.darfFragen(this, dt)) { if (!this.vorruecken(brems + 2500)) { this.warte += 1; if (this.warte > 6 && this.warte % 5 < 1 && this.frei - this.s < brems + 400) { const alt = [this.R, this.ziel]; if (!this.routen(true)) [this.R, this.ziel] = alt; } } }
     // Höchsttempo: über allen Gleisen unter dem Zug und mit Bremsweg vor langsameren
@@ -208,7 +209,7 @@ export class Zug {
     const p = this.P.at(-1), g = (this.bei(this.s, P0)[1] - this.bei(this.s - Math.min(60, this.lang), P1)[1]) / Math.min(60, this.lang); this.steigung = g;
     if (this.hand) vonHand(this, dt, rest, g, erlaubt ?? soll0); else { const vor = this.v; if (this.v < soll) this.v = Math.min(soll, this.v + Math.max(0.03, Math.min(this.T.a0, this.T.kraft / Math.max(1, this.v)) - g * 9.8 * 0.8) * dt); else this.v = Math.max(soll, this.v - BREMS * 1.25 * dt); this.last = klemme((this.v - vor) / dt / this.T.a0 * 0.8 + 0.2 + g * 12, 0, 1); }
     let ds = Math.min(rest, this.v * dt); if (rest < 0.08) { ds = Math.max(0, rest); this.v = 0; } this.s += ds; this.gefahren += ds; this.winkel += ds; if (this.T.strom) this.stromTick(dt, ds); this.loslassen(); while (this.P.length > 1 && this.P[0].a + B.laenge(this.P[0].k) < this.s - this.lang - 80) this.P.shift();
-    if (this.zielS !== undefined && this.zielS - this.s < 0.06 && !this.hand) this.ankommen(min); else this.text = this.v > 0.1 ? `Fährt nach ${this.hier().name}` : this.vorn > 0 ? `Wartet auf ${this.lt.zug(this.vorn)?.name ?? 'freies Gleis'}` : this.vorn < 0 ? 'Lässt einen Gegenzug vorbei' : 'Hält vor Signal';
+    if (this.zielS !== undefined && this.zielS - this.s < 0.06 && !this.hand) this.ankommen(min); else this.text = this.v > 0.1 ? `Fährt nach ${this.hier().name}` : this.vorn > 0 ? `Wartet auf ${this.lt.zug(this.vorn)?.name ?? 'freies Gleis'}` : this.vorn === -7 ? 'Wartet wegen Störung' : this.vorn < 0 ? 'Lässt einen Gegenzug vorbei' : 'Hält vor Signal';
   }
   ankommen(min) {
     this.fahrt = false; this.v = 0; this.ziel = null; this.zielS = undefined; this.R = []; this.spaet = Math.max(0, min - this.sollAn()); if (this.i >= this.n) { this.i = 0; this.runde++; }
@@ -220,7 +221,7 @@ export class Zug {
     if (min < this.abMin) { this.text = `Steht in ${h.name}`; return; } if (this.laedt()) { this.text = `Lädt in ${h.name}`; return; } if (!this.lt.darfFragen(this, dt)) return;
     if (this.i === 0) this.lt.fahrgaeste(this, min, true); this.warte++;
     if (!this.routen(this.warte > 3)) { if (this.warte > 3) this.routen(false); if (!this.ziel) { this.text = `Kein Weg nach ${this.hier(this.i + 1).name}`; return; } }
-    if (this.vorruecken(1500)) { this.fahrt = true; this.i++; this.text = `Fährt nach ${this.hier().name}`; this.lt.abfahrt(this); } else { this.text = this.vorn > 0 ? `Wartet in ${h.name} auf ${this.lt.zug(this.vorn)?.name ?? 'freies Gleis'}` : `Wartet in ${h.name} auf einen Gegenzug`; }
+    if (this.vorruecken(1500)) { this.fahrt = true; this.i++; this.text = `Fährt nach ${this.hier().name}`; this.lt.abfahrt(this); } else { this.text = this.vorn === -7 ? `Wartet in ${h.name} wegen Störung` : this.vorn > 0 ? `Wartet in ${h.name} auf ${this.lt.zug(this.vorn)?.name ?? 'freies Gleis'}` : `Wartet in ${h.name} auf einen Gegenzug`; }
   }
 }
 
@@ -307,7 +308,7 @@ export class Leitung {
   // ---------- Fahrgäste ----------
   /** Aussteigen, bezahlen, einsteigen. */
   fahrgaeste(z, min, nurEin = false) {
-    const h = z.hier(), sp = this.sp, B = this.bahn; let geld = 0, leute = 0; if (!nurEin) { z.gaeste = z.gaeste.filter(([ziel, n, m]) => { if (ziel !== h.id) return true; leute += n; geld += n * (1 + 0.21 * m / 1000) * z.T.tarif; return false; }); const m = z.meter?.[(z.i - 1 + z.n) % z.n] ?? 0; const ein = geld + m / 1000 * (z.T.gueter ? 3 : 12); sp.haltBuchen?.(z, m); sp.buchen?.(z, ein, m / 1000 * z.T.jeKm, leute); geld += m / 1000 * ((z.T.gueter ? 3 : 12) - z.T.jeKm); geld = Math.round(geld); if (geld) { z.verdient += geld; sp.einnahme(geld, z, h); } }
+    const h = z.hier(), sp = this.sp, B = this.bahn; let geld = 0, leute = 0; if (!nurEin) { z.gaeste = z.gaeste.filter(([ziel, n, m]) => { if (ziel !== h.id) return true; leute += n; geld += n * (1 + 0.21 * m / 1000) * z.T.tarif; return false; }); const m = z.meter?.[(z.i - 1 + z.n) % z.n] ?? 0; const ein = geld + m / 1000 * (z.T.gueter ? 3 : 12); z.aus = leute; z.kam = min; sp.haltBuchen?.(z, m); sp.buchen?.(z, ein, m / 1000 * z.T.jeKm, leute); geld += m / 1000 * ((z.T.gueter ? 3 : 12) - z.T.jeKm); geld = Math.round(geld); if (geld) { z.verdient += geld; sp.einnahme(geld, z, h); } }
     if (z.wendet(z.i) && !nurEin) { z.gaeste = []; if (z.i === 0) return; } // am Anfang des Umlaufs steigt man kurz vor der Abfahrt ein
     if (z.T.gueter) { const q = z.hier(z.i + 1), k = `${h.id}>${q.id}${z.T.gueter}`, vor = this.letzte[k] ?? min - 90, n = Math.round(Math.min(z.T.plaetze, 330 * klemme(min - vor, 20, 180) / 60)); z.gaeste.push([q.id, n, Math.round(z.meter[z.i % z.n])]); this.letzte[k] = Math.round(min * 10) / 10; return; }
     const std = (min / 60) % 24, zeit = std < 4.5 ? 0.08 : std < 6 ? 0.5 : std < 9 ? 1.5 : std < 14 ? 1 : std < 19 ? 1.35 : std < 22 ? 0.6 : 0.25; let platz = z.T.plaetze - z.gaeste.reduce((s, g) => s + g[1], 0), m = 0;

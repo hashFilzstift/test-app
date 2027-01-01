@@ -113,21 +113,30 @@ const ARTEN = {
   busch: f => laubbaum('busch', { mitte: 0.75, rx: 1.1, ry: 0.8, dick: 0.06, rinde: '#8a7a60', aeste: 3, karten: 20, gr: 0.62 }, f, 21),
 };
 
+const feldIst = l => l.map(n => `f == ${FELD[n]}`).join(' || ');
+/** Laub färbt sich im Herbst und fällt im Winter; Nadeln bleiben grün, Gras wird blass. */
+const JAHRESZEIT = `if (herbst > 0.01 || kahl > 0.01) {
+  int f = int(vMapUv.x * ${SPALTEN}.0) + int((1.0 - vMapUv.y) * ${ZEILEN}.0) * ${SPALTEN}; float hell = dot(diffuseColor.rgb, vec3(0.3, 0.6, 0.1));
+  if (${feldIst(['buche', 'birke', 'busch'])}) {
+    diffuseColor.rgb = mix(diffuseColor.rgb, hell * 2.1 * mix(vec3(1.0, 0.66, 0.13), vec3(0.95, 0.3, 0.09), smoothstep(0.25, 0.95, vBaum + (f == ${FELD.birke} ? -0.5 : 0.0))), herbst * (0.72 + 0.28 * vBaum));
+    float h = fract(sin(dot(floor(vMapUv * vec2(${SPALTEN * 26}.0, ${ZEILEN * 26}.0)), vec2(12.9898, 78.233))) * 43758.5453); if (h < kahl * 0.66) discard; diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.2, 0.155, 0.12), kahl * 0.9);
+  } else if (${feldIst(['gras', 'blume'])}) diffuseColor.rgb = mix(diffuseColor.rgb, hell * vec3(1.7, 1.45, 0.85), herbst * 0.5);
+}`;
 function laubStoff(karte, gras) {
   const m = new THREE.MeshStandardMaterial({ map: karte, vertexColors: true, alphaTest: gras ? 0.32 : 0.4, side: THREE.DoubleSide, roughness: 0.86 });
   m.alphaToCoverage = !gras; m.defines = { ...m.defines, MATT: 1, EINFACH: 1 };
   // Der Alphakanal des Bildes muss 1 bleiben, sonst scheint die Seite durch die Blattränder.
   Object.assign(m, { blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.ZeroFactor, blendSrcAlpha: THREE.OneFactor, blendDstAlpha: THREE.OneFactor });
   gemeinsam(m, {
-    v: 'uniform float zeit, waldWeite;',
-    b: gras ? 'float w0 = position.y * position.y * 1.4; vec2 o0 = instanceMatrix[3].xz; transformed.xz += vec2(sin(zeit * 1.9 + o0.x * 0.35 + o0.y * 0.2), cos(zeit * 1.5 + o0.y * 0.4)) * w0 * 0.16;'
-      : 'vec2 o0 = instanceMatrix[3].xz; transformed *= 1.0 - smoothstep(waldWeite * 0.86, waldWeite, distance(o0, cameraPosition.xz)); float w0 = position.y * 0.1; transformed.xz += vec2(sin(zeit * 0.9 + o0.x * 0.06 + o0.y * 0.03), cos(zeit * 0.7 + o0.y * 0.07)) * w0 * w0 * 0.1; if (art > 0.5) transformed += vec3(sin(zeit * 2.6 + position.y * 2.1 + position.x * 3.0 + o0.x), sin(zeit * 2.1 + position.z * 3.1 + o0.y), cos(zeit * 2.3 + position.x * 2.7 + o0.x)) * 0.035;',
+    v: 'uniform float zeit, waldWeite; varying float vBaum;', f: 'uniform float herbst, kahl; varying float vBaum;',
+    b: 'vBaum = fract(instanceMatrix[3].x * 0.73725 + instanceMatrix[3].z * 0.41325);' + (gras ? 'float w0 = position.y * position.y * 1.4; vec2 o0 = instanceMatrix[3].xz; transformed.xz += vec2(sin(zeit * 1.9 + o0.x * 0.35 + o0.y * 0.2), cos(zeit * 1.5 + o0.y * 0.4)) * w0 * 0.16;'
+      : 'vec2 o0 = instanceMatrix[3].xz; transformed *= 1.0 - smoothstep(waldWeite * 0.86, waldWeite, distance(o0, cameraPosition.xz)); float w0 = position.y * 0.1; transformed.xz += vec2(sin(zeit * 0.9 + o0.x * 0.06 + o0.y * 0.03), cos(zeit * 0.7 + o0.y * 0.07)) * w0 * w0 * 0.1; if (art > 0.5) transformed += vec3(sin(zeit * 2.6 + position.y * 2.1 + position.x * 3.0 + o0.x), sin(zeit * 2.1 + position.z * 3.1 + o0.y), cos(zeit * 2.3 + position.x * 2.7 + o0.x)) * 0.035;'),
   }, '');
   const alt = m.onBeforeCompile;
   m.onBeforeCompile = s => {
     alt(s);
     // Blätter behalten auf beiden Seiten dieselbe, weiche Normale und lassen Gegenlicht durch.
-    s.fragmentShader = s.fragmentShader.replace('#include <map_fragment>', '#include <map_fragment>\n{ vec2 g0 = vMapUv * vec2(1024.0, 512.0), gx = dFdx(g0), gy = dFdy(g0); diffuseColor.a *= 1.0 + max(0.0, 0.5 * log2(max(dot(gx, gx), dot(gy, gy)))) * 0.3; }')
+    s.fragmentShader = s.fragmentShader.replace('#include <map_fragment>', '#include <map_fragment>\n{ vec2 g0 = vMapUv * vec2(1024.0, 512.0), gx = dFdx(g0), gy = dFdy(g0); diffuseColor.a *= 1.0 + max(0.0, 0.5 * log2(max(dot(gx, gx), dot(gy, gy)))) * 0.3; }\n' + JAHRESZEIT)
       .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\nif (vArt > 0.5) normal = normalize(vNormal);')
       .replace('outgoingLight = mix(outgoingLight, vDunst.rgb', 'if (vArt > 0.5) { vec3 blick = normalize(vWelt - cameraPosition); outgoingLight += diffuseColor.rgb * vec3(1.0, 0.95, 0.5) * pow(max(dot(blick, sonne), 0.0), 3.0) * 0.3 * tag; }\noutgoingLight = mix(outgoingLight, vDunst.rgb');
   };
@@ -232,7 +241,7 @@ export class Natur {
       for (const n of ALLE) this.netze[n].forEach((q, i) => { if (!q) return; const k = z[n][i]; q.count = k; q.visible = k > 0; q.instanceMatrix.clearUpdateRanges(); q.instanceMatrix.addUpdateRange(0, k * 16); q.instanceMatrix.needsUpdate = true; });
     }
     // Gras in einem Kreis um den Blickpunkt
-    const hoch = p.y - this.welt.hoehe(p.x, p.z), an = this.grasZahl > 0 && hoch < 46;
+    const hoch = p.y - this.welt.hoehe(p.x, p.z), an = this.grasZahl > 0 && hoch < 46 && uni.schnee.value < 0.6;
     this.gras.visible = this.blumen.visible = an;
     if (!an) return;
     const dx = ziel.x - p.x, dz = ziel.z - p.z, d = Math.hypot(dx, dz) || 1, v = Math.min(d, 26), mx = p.x + dx / d * v, mz = p.z + dz / d * v;

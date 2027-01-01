@@ -135,7 +135,7 @@ export class Bahn {
     for (const s of starts) { if (hart && this.versperrt(s)) continue; const z = ziele.get(s.k); if (z && z.u >= this.laenge(s.k) - s.d + 5 && s.mal !== undefined) { const c = s.mal + z.u - (this.laenge(s.k) - s.d) + z.malus; if (c < best) { best = c; bk = s.k; if (g[s.k] === Infinity) N.push(s.k); g[s.k] = Math.min(g[s.k], s.d + s.mal); vor[s.k] = -1; } } rein(s.k, s.d + (s.mal ?? 0), -1); }
     while (H.length) {
       const [f, k, d] = raus(); if (d > g[k]) continue; if (f > Math.min(best, grenze) || ++zahl > 30000) break; if (hart && this.nb[this.ende(k)]) continue;
-      for (const q of this.weiter(k)) { if (an[q >> 1] < 2 || hart && this.kb[q >> 1]) continue; const c = d + this.kosten(q) + (weich ? weich(q) : 0), z = ziele.get(q); if (z) { const w = d + z.u + z.malus + (weich ? weich(q) : 0); if (w < best && c < g[q]) { best = w; bk = q; } } rein(q, c, k); }
+      for (const q of this.weiter(k)) { if (an[q >> 1] < 2 || q >> 1 === this.meiden || hart && this.kb[q >> 1]) continue; const c = d + this.kosten(q) + (weich ? weich(q) : 0), z = ziele.get(q); if (z) { const w = d + z.u + z.malus + (weich ? weich(q) : 0); if (w < best && c < g[q]) { best = w; bk = q; } } rein(q, c, k); }
     }
     if (bk < 0) return null; const l = []; for (let q = bk; q >= 0; q = vor[q]) { l.unshift(q); if (l.length > 6000) return null; } return { weg: l, kosten: best, u: ziele.get(bk).u };
   }

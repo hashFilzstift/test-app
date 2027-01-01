@@ -5,6 +5,7 @@ import { klemme, weich, misch } from './form.js';
 import { U } from './ursprung.js';
 
 const SONNE = [[-0.06, '#ff7a3a'], [0.08, '#ff9a55'], [0.22, '#ffc78a'], [0.45, '#ffe9c8'], [1, '#fff1da']].map(([h, f]) => [h, new THREE.Color(f)]);
+const GRAU = new THREE.Color('#dfe5ec');
 const HOEHE = 0.34; // Neigung der Sonnenbahn
 export class Tageslauf {
   constructor(spiel) { this.sp = spiel; this.uhr = 9; this.hoeheAlt = 9; this.lampen = []; this.glanz = new Glanz(spiel.szene); }
@@ -21,9 +22,9 @@ export class Tageslauf {
       if (mond) d.set(-0.45, 0.68, 0.4).normalize(); else d.set(s.x, Math.max(0.13, s.y), s.z).normalize();
       L.position.copy(d); const f = uni.lichtFarbe.value;
       if (mond) { f.set('#8fb0ff'); L.color.copy(f); L.intensity = 1.05 * weich(-0.04, -0.22, h); }
-      else { let i = 1; while (i < SONNE.length - 1 && h > SONNE[i][0]) i++; f.copy(SONNE[i - 1][1]).lerp(SONNE[i][1], klemme((h - SONNE[i - 1][0]) / (SONNE[i][0] - SONNE[i - 1][0]), 0, 1)); L.color.copy(f); L.intensity = 4.1 * weich(-0.03, 0.2, h); }
+      else { let i = 1; while (i < SONNE.length - 1 && h > SONNE[i][0]) i++; f.copy(SONNE[i - 1][1]).lerp(SONNE[i][1], klemme((h - SONNE[i - 1][0]) / (SONNE[i][0] - SONNE[i - 1][0]), 0, 1)); L.color.copy(f); L.intensity = 4.1 * weich(-0.03, 0.2, h); } const wo = uni.wolken.value; L.intensity *= 1 - 0.86 * wo; L.color.lerp(GRAU, wo * 0.7); f.copy(L.color);
       uni.lichtStark.value = L.intensity / 4.1;
-      this.sp.renderer.toneMappingExposure = misch(2.1, 0.92, hell) + uni.abend.value * 0.45; this.sp.szene.environmentIntensity = misch(3.2, 0.92, hell);
+      this.sp.renderer.toneMappingExposure = misch(2.1, 0.92, hell) + uni.abend.value * 0.45; this.sp.szene.environmentIntensity = misch(3.2, 0.92, hell) * (1 + 0.25 * wo);
       const tief = Math.max(h, -0.4); // tiefer ändert sich der Himmel kaum noch
       if (Math.abs(tief - this.hoeheAlt) > 0.035 || this.hoeheAlt === 9) { this.hoeheAlt = tief; this.sp.himmel.umgebung(this.sp.renderer, this.sp.szene); }
     }

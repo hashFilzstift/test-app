@@ -17,6 +17,8 @@ import { ton } from './ton.js';
 import { Betrieb } from './betrieb.js';
 import { Fuehrerstand } from './fuehrerstand.js';
 import { Ziele } from './ziele.js';
+import { Stoerung } from './stoerung.js';
+import { Wetter, WETTER, JAHR } from './wetter.js';
 
 const $ = id => document.getElementById(id);
 const SCHLUESSEL = 'schmalspurtal-sachsen', ALT = 'schmalspurtal1'; // der Stand des alten Modus bleibt unter seinem Namen liegen
@@ -45,7 +47,7 @@ class Spiel {
     texturenErzeugen();
     this.szene = new THREE.Scene();
     this.auge = new THREE.PerspectiveCamera(46, 1, 0.3, 9000); this.auge.layers.enable(1); // Gras und Linien; fehlen im Spiegelbild
-    this.himmel = new Himmel(r, this.szene); this.tageslauf = new Tageslauf(this);
+    this.himmel = new Himmel(r, this.szene); this.tageslauf = new Tageslauf(this); this.wetter = new Wetter(this.szene);
     this.sicht = new THREE.Frustum(); this.blick = new Blick(); this.messung = { bilder: 0, zeit: 0, ruhe: 3 };
     this.kam = { x: 0, z: 0, y: 6, weit: 190, dreh: 0.6, neig: 0.42, art: 'frei', off: 0 }; this.minute = 9.5 * 60; this.zeit = 1; this.laeuft = false; this.blatt = null; this.start = null; this.meldungen = new Map(); this.schildKn = [];
     const s = this.gespeichert(), g = s?.grafik; this.stufe = STUFEN[g?.stufe] ? g.stufe : 'hoch'; this.zeigeFps = !!g?.fps; this.immerTag = !!g?.tag;
@@ -68,11 +70,11 @@ class Spiel {
   gespeichert() { try { const d = JSON.parse(window.GESPEICHERT || localStorage.getItem(SCHLUESSEL) || 'null'); return d?.v >= 1 && d.v <= 3 && d.kam && Number.isFinite(d.kam.x + d.kam.z) ? d : null; } catch { return null; } }
   sichern() {
     if (!this.laeuft) return; const { x, z, weit, dreh, neig } = this.kam;
-    const d = JSON.stringify({ v: 3, land: 'sachsen', start: this.start?.name ?? null, minute: Math.round(this.minute * 10) / 10, kam: { x, z, weit, dreh, neig }, grafik: { stufe: this.stufe, fps: this.zeigeFps, tag: this.immerTag }, betrieb: this.betriebSichern() });
+    const d = JSON.stringify({ v: 3, land: 'sachsen', start: this.start?.name ?? null, minute: Math.round(this.minute * 10) / 10, kam: { x, z, weit, dreh, neig }, grafik: { stufe: this.stufe, fps: this.zeigeFps, tag: this.immerTag }, wetter: [this.wetter.wahl, this.wetter.jahrWahl], betrieb: this.betriebSichern() });
     window.GESPEICHERT = nativ ? d : undefined; try { localStorage.setItem(SCHLUESSEL, d); } catch { /* Speicher gesperrt */ }
     melde({ typ: 'sichern', daten: d });
   }
-  laden(d) { this.start = this.halt(d.start) ?? null; this.minute = d.minute ?? this.minute; this.tageslauf.uhr = 9; if (d.betrieb) this.betriebLaden(d.betrieb); const k = d.kam, m = d.v === 1 ? 10 : 1; Object.assign(this.kam, { dreh: k.dreh, neig: k.neig }); this.springen(k.x * m, k.z * m, k.weit); } // Stände der ersten Fassung waren im Maßstab 1:10
+  laden(d) { this.start = this.halt(d.start) ?? null; this.minute = d.minute ?? this.minute; this.tageslauf.uhr = 9; [this.wetter.wahl, this.wetter.jahrWahl] = d.wetter ?? [null, null]; this.wetter.sofort(); if (d.betrieb) this.betriebLaden(d.betrieb); const k = d.kam, m = d.v === 1 ? 10 : 1; Object.assign(this.kam, { dreh: k.dreh, neig: k.neig }); this.springen(k.x * m, k.z * m, k.weit); } // Stände der ersten Fassung waren im Maßstab 1:10
   starten() {
     this.laeuft = true; this.waehlt = false; document.body.classList.add('laeuft'); document.body.classList.remove('waehlt'); $('uhr').textContent = uhrzeit(this.minute); this.geldZeigen(); this.sichern(); melde({ typ: 'tippen' });
   }
@@ -137,9 +139,9 @@ class Spiel {
     this.fliegen(dt); if (this.folgt) this.folgeStellen(this.foto?.steht ? 0 : dt); if (this.hand) this.pultZeigen(); this.kameraStellen(dt); this.zeichnen(dt); this.ueberlagern();
   }
   zeichnen(dt) {
-    uni.zeit.value += dt; this.tageslauf.aktuell(dt, this.foto?.minute ?? this.minute);
+    uni.zeit.value += dt; this.wetter.aktuell(dt, this.minute, this); this.tageslauf.aktuell(dt, this.foto?.minute ?? this.minute);
     const k = this.auge, W = this.welt, r = this.renderer; this.sichtNeu(); this.blick.neu(k);
-    if (verschieben(k.position.x, k.position.z)) { W.verschieben(); this.oberleitung.verschieben(); this.blick.nr++; }
+    if (verschieben(k.position.x, k.position.z)) { W.verschieben(); this.oberleitung.verschieben(); this.stoerBild(); this.blick.nr++; }
     W.aktuell(k, this.sicht, this.flug || this.folgt ? 5 : 4); this.gleisbild.aktuell(k, this.blick); this.strassenbild.aktuell(k); this.oberleitung.aktuell(k); W.haeuser.aktuell(this.blick, this.kam); W.natur.aktuell(this.blick, this.kam, k); W.wasser.aktuell(k, this.blick, this.sicht); if (!this.pruefung) this.betriebZeichnen(dt);
     // Schatten nicht in jedem Bild neu
     r.info.reset(); r.shadowMap.autoUpdate = false; this.bildNr = (this.bildNr ?? 0) + 1; if (this.pruefung || this.bildNr % STUFEN[this.stufe].takt === 0) r.shadowMap.needsUpdate = true;
@@ -155,7 +157,7 @@ class Spiel {
     this.auge.position.set(k.x + Math.sin(k.dreh) * c, k.y + Math.sin(k.neig) * k.weit, k.z + Math.cos(k.dreh) * c);
     this.auge.position.y = Math.max(this.auge.position.y, W.oben(this.auge.position.x, this.auge.position.z) + (this.foto ? 0.5 : 2.5)); this.auge.lookAt(k.x, k.y, k.z); }
     // Von weit oben ist die Sicht klarer und reicht weiter
-    uni.dunst.value = 0.0006 / (1 + Math.max(0, k.weit - 200) / 1200); W.haeuser.weite = STUFEN[this.stufe].orte + Math.max(0, k.weit - 300) * 1.25; W.sichtweite = 4200 + klemme((k.weit - 200) * 1.5, 0, 2000); this.gleisbild.sicht = 2400 + k.weit;
+    this.grundDunst = 0.0006 / (1 + Math.max(0, k.weit - 200) / 1200); W.haeuser.weite = STUFEN[this.stufe].orte + Math.max(0, k.weit - 300) * 1.25; W.sichtweite = 4200 + klemme((k.weit - 200) * 1.5, 0, 2000); this.gleisbild.sicht = 2400 + k.weit;
     // Bei offener Tafel rückt der Blickpunkt in den freien Teil des Bildes.
     const hoch = innerHeight > innerWidth, auf = !$('blatt').hidden, ziel = this.hand ? $('pult').offsetHeight * 0.42 : auf && hoch ? $('blatt').offsetHeight * 0.5 : 0, quer = auf && !hoch ? -$('blatt').offsetWidth * 0.5 : 0;
     this.versatz = misch(this.versatz ?? 0, ziel, Math.min(1, dt * 6)); this.versatzX = misch(this.versatzX ?? 0, quer, Math.min(1, dt * 6));
@@ -257,12 +259,13 @@ class Spiel {
   }
   zeigeMenue() { this.menueBlatt(); }
   menueBlatt() {
-    this.zeigen('menue', this.kopfzeile('Menü', 'Das Spiel speichert von selbst') + `<div class="reihe"><button data-t="foto">Fotomodus</button></div><h3>Grafik</h3><div class="wahl drei">${REIHE.map(n => `<button data-t="grafik" data-w="${n}" aria-pressed="${n === this.stufe}">${STUFEN[n].name}</button>`).join('')}</div><div class="reihe"><button data-t="fps" aria-pressed="${this.zeigeFps}">Bildrate einblenden</button><button data-t="tag" aria-pressed="${!!this.immerTag}">Immer Tag</button><button data-t="leistung">Leistungstest</button></div>
-      <h3>So geht es</h3><ol class="hilfe"><li><b>Umsehen:</b> Mit einem Finger schieben, mit zwei Fingern zoomen, drehen und kippen.</li><li><b>Strecke kaufen:</b> Auf der Karte einen Bahnhof antippen, dann „Strecke kaufen nach …“. Stillgelegte Gleise sind verrostet und zugewachsen, nach dem Kauf werden sie instand gesetzt.</li><li><b>Zug kaufen:</b> Unter „Züge“ eine Gegend und einen Vorschlag nehmen oder Zugart, Bahnhöfe, Halte und Takt selbst wählen.</li><li><b>Oberleitung:</b> Elektrozüge ohne Akku brauchen Fahrdraht über der ganzen Strecke. Fehlt er, baust du ihn beim Zugkauf oder über einen angetippten Abschnitt. Akkuzüge fahren auch ohne Draht und laden unter Draht nach.</li><li><b>Fahren:</b> Züge fahren von selbst nach Fahrplan und lassen einander auf eingleisigen Strecken vorbei. Tippe einen Zug an und dann auf „Mitfahren“.</li><li><b>Selbst fahren:</b> Zug antippen, „Selbst fahren“. Hebel nach oben beschleunigt, nach unten bremst. Halte das Tempolimit am roten Zeiger, bremse rechtzeitig am Bahnsteig und öffne die Türen. Für gutes Fahren gibt es Sterne und Geld.</li><li><b>Aufträge:</b> Drei Aufträge laufen immer gleichzeitig und bringen Geld und einen höheren Rang.</li><li><b>Güterzüge:</b> Sie fahren zwischen Güterbahnhöfen, auf der Karte orange markiert. Container- und Kesselwagenzüge brauchen Oberleitung und laden an beiden Enden.</li><li><b>Geld:</b> Fahrgäste zahlen nach Entfernung. Große Orte bringen mehr als kleine.</li><li><b>Zeitraffer:</b> Der Knopf oben rechts beschleunigt bis 240×. Ab 60× siehst du am meisten auf der Karte.</li><li><b>Straßen:</b> Alle öffentlichen Straßen und die Häuser stehen an ihrer echten Stelle. An Bahnübergängen schließen die Schranken, wenn ein Zug kommt.</li><li><b>Gleisplan:</b> Zoome auf der Karte weit hinein, dann siehst du jedes einzelne Gleis.</li></ol>
+    this.zeigen('menue', this.kopfzeile('Menü', 'Das Spiel speichert von selbst') + `<div class="reihe"><button data-t="foto">Fotomodus</button><button data-t="stoerAn" aria-pressed="${this.stoerAn !== false}">Störungen</button></div><h3>Jahreszeit</h3><div class="wahl drei">${[['', 'Von selbst'], ...Object.entries(JAHR)].map(([k, n]) => `<button data-t="jahr" data-w="${k}" aria-pressed="${(this.wetter.jahrWahl ?? '') === k}">${n}</button>`).join('')}</div><h3>Wetter</h3><div class="wahl drei">${[['', 'Von selbst'], ...Object.entries(WETTER)].map(([k, n]) => `<button data-t="wetter" data-w="${k}" aria-pressed="${(this.wetter.wahl ?? '') === k}">${n}</button>`).join('')}</div><h3>Grafik</h3><div class="wahl drei">${REIHE.map(n => `<button data-t="grafik" data-w="${n}" aria-pressed="${n === this.stufe}">${STUFEN[n].name}</button>`).join('')}</div><div class="reihe"><button data-t="fps" aria-pressed="${this.zeigeFps}">Bildrate einblenden</button><button data-t="tag" aria-pressed="${!!this.immerTag}">Immer Tag</button><button data-t="leistung">Leistungstest</button></div>
+      <h3>So geht es</h3><ol class="hilfe"><li><b>Umsehen:</b> Mit einem Finger schieben, mit zwei Fingern zoomen, drehen und kippen.</li><li><b>Strecke kaufen:</b> Auf der Karte einen Bahnhof antippen, dann „Strecke kaufen nach …“. Stillgelegte Gleise sind verrostet und zugewachsen, nach dem Kauf werden sie instand gesetzt.</li><li><b>Zug kaufen:</b> Unter „Züge“ eine Gegend und einen Vorschlag nehmen oder Zugart, Bahnhöfe, Halte und Takt selbst wählen.</li><li><b>Oberleitung:</b> Elektrozüge ohne Akku brauchen Fahrdraht über der ganzen Strecke. Fehlt er, baust du ihn beim Zugkauf oder über einen angetippten Abschnitt. Akkuzüge fahren auch ohne Draht und laden unter Draht nach.</li><li><b>Fahren:</b> Züge fahren von selbst nach Fahrplan und lassen einander auf eingleisigen Strecken vorbei. Tippe einen Zug an und dann auf „Mitfahren“.</li><li><b>Selbst fahren:</b> Zug antippen, „Selbst fahren“. Hebel nach oben beschleunigt, nach unten bremst. Halte das Tempolimit am roten Zeiger, bremse rechtzeitig am Bahnsteig und öffne die Türen. Für gutes Fahren gibt es Sterne und Geld.</li><li><b>Aufträge:</b> Drei Aufträge laufen immer gleichzeitig und bringen Geld und einen höheren Rang.</li><li><b>Güterzüge:</b> Sie fahren zwischen Güterbahnhöfen, auf der Karte orange markiert. Container- und Kesselwagenzüge brauchen Oberleitung und laden an beiden Enden.</li><li><b>Geld:</b> Fahrgäste zahlen nach Entfernung. Große Orte bringen mehr als kleine.</li><li><b>Zeitraffer:</b> Der Knopf oben rechts beschleunigt bis 240×. Ab 60× siehst du am meisten auf der Karte.</li><li><b>Störungen:</b> Ab zwei Zügen kann ein Baum im Gleis liegen, ein Signal ausfallen oder ein Zug stehen bleiben. Tippe auf das gelbe Feld, schicke Hilfe oder leite um. Im Menü lässt sich das abschalten.</li><li><b>Wetter:</b> Wechselt von selbst alle vier Stunden, die Jahreszeit alle vier Spieltage. Im Menü kannst du beides festlegen.</li><li><b>Straßen:</b> Alle öffentlichen Straßen und die Häuser stehen an ihrer echten Stelle. An Bahnübergängen schließen die Schranken, wenn ein Zug kommt.</li><li><b>Gleisplan:</b> Zoome auf der Karte weit hinein, dann siehst du jedes einzelne Gleis.</li></ol>
       <h3>Maßstab</h3><p class="hin">Alles ist im Maßstab 1:1. Fahrzeiten sind so lang wie in echt, dafür gibt es den Zeitraffer.</p>
       <h3>Kartendaten</h3><p class="hin">© OpenStreetMap-Mitwirkende, Lizenz ODbL 1.0 (openstreetmap.org/copyright), Stand ${sauber(String(this.land.stand).slice(0, 10).split('-').reverse().join('.'))}. Höhen: Copernicus DEM GLO-30, © DLR e.V. 2010-2014 und © Airbus Defence and Space GmbH 2014-2018, bereitgestellt im Rahmen von COPERNICUS durch die Europäische Union und die ESA. </p>
       <div class="reihe"><button data-t="titel">Zum Titelbild</button></div>`);
   }
+  menueHalten() { const o = $('blatt').scrollTop; this.menueBlatt(); $('blatt').scrollTop = o; this.sichern(); }
   startWaehlen() {
     if (this.bahn.zwei.some(z => z.fertig)) try { sessionStorage.setItem('neuesSpiel', window.GESPEICHERT || localStorage.getItem(SCHLUESSEL)); location.reload(); return; } catch { /* ohne Speicher bleiben die zweiten Gleise liegen */ } // ausgebaute Gleise verschwinden nur mit frisch geladener Karte
     this.waehlt = true; document.body.classList.add('waehlt'); this.karte.auf(); }
@@ -277,13 +280,14 @@ class Spiel {
     $('tempo').onclick = () => { ton.klick(); if (!wahl.hidden) return zu(); for (const k of wahl.children) k.setAttribute('aria-pressed', +k.dataset.z === this.zeit); wahl.hidden = false; $('tempo').setAttribute('aria-expanded', 'true'); };
     wahl.onclick = e => { const k = e.target.closest('button'); if (!k) return; ton.klick(); this.zeit = +k.dataset.z; $('tempo').textContent = this.zeit + '×'; zu(); }; addEventListener('pointerdown', e => { if (!wahl.hidden && !e.target.closest('#tempowahl,#tempo')) zu(); }, { capture: true });
     $('laut').onclick = () => { ton.schalten(!ton.an); $('laut').innerHTML = icon(ton.an ? 'laut' : 'stumm'); $('laut').setAttribute('aria-label', ton.an ? 'Ton aus' : 'Ton an'); };
-    this.fuehrerstandTasten(); this.fotoTasten(); $('f-ende').onclick = () => { ton.klick(); this.flugEnde(); };
+    this.fuehrerstandTasten(); this.fotoTasten(); $('stoer').onclick = () => { ton.klick(); this.zeigeStoerung(); }; $('f-ende').onclick = () => { ton.klick(); this.flugEnde(); };
     $('blatt').addEventListener('click', ev => {
       const k = ev.target.closest('[data-t]'); if (!k) return; const w = k.dataset.w, m = this.markiert; ton.klick();
       const hin = (x, z, weit) => { this.schliessen(); this.karte.zu(); this.springen(x, z, weit); this.kam.neig = 0.5; this.vollLaden(); };
       ({
         zu: () => this.schliessen(), zurueckMenue: () => this.menueBlatt(), leistung: () => this.leistungstest(),
         grafik: () => { this.grafik(w); this.stufeFest = true; this.menueBlatt(); this.sichern(); },
+        jahr: () => { this.wetter.jahrWahl = w || null; this.wetter.sofort(); this.menueHalten(); }, wetter: () => { this.wetter.wahl = w || null; this.wetter.sofort(); this.menueHalten(); },
         tag: () => { this.immerTag = !this.immerTag; this.tageslauf.uhr = 9; this.menueBlatt(); this.sichern(); },
         fps: () => { this.zeigeFps = !this.zeigeFps; $('fps').hidden = !this.zeigeFps; this.menueBlatt(); this.sichern(); },
         titel: () => { this.sichern(); this.schliessen(); this.flugEnde(); this.laeuft = false; document.body.classList.remove('laeuft'); $('weiter').hidden = false; },
@@ -298,7 +302,7 @@ class Spiel {
     });
   }
 }
-Object.assign(Spiel.prototype, Betrieb, Fuehrerstand, Ziele);
+Object.assign(Spiel.prototype, Betrieb, Fuehrerstand, Ziele, Stoerung);
 const fehler = (e, t) => { console.error(e); document.querySelector('#titel p').textContent = t; };
 (async () => {
   let land; try { land = await landLaden(); } catch (e) { return fehler(e, 'Die Kartendaten konnten nicht gelesen werden.'); }

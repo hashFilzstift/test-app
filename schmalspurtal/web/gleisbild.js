@@ -5,7 +5,7 @@ import { ART, stoff, gemeinsam } from './stoffe.js';
 import { scheibe } from './bauten.js';
 import { U } from './ursprung.js';
 
-const WEIT = 400, NAH = 100, BETT = -0.17, FUSS = -0.62; // Kachelgrößen; Höhen gegen Schienenoberkante
+const WEIT = 600, NAH = 100, BETT = -0.17, FUSS = -0.62; // Kachelgrößen; Höhen gegen Schienenoberkante
 const key = (i, j) => (i + 5000) * 16384 + j + 5000;
 /** 0 Betonschwelle, 1 Holzschwelle; dazu 2, wenn die Schienen rostig sind, und 4, wenn das Gleis stillliegt und zuwächst. */
 let bahn = null; const typ = e => (e.kl < 2 && e.spur > 1.3 && e.v >= 60 ? 0 : 1) + (bahn && bahn.an[e.id] < 2 ? 6 : e.kl === 3 || e.kl === 4 || e.kl === 6 ? 2 : 0);
@@ -29,7 +29,7 @@ const bandStoff = gemeinsam(new THREE.MeshStandardMaterial({ polygonOffset: true
   c = mix(c, vec3(0.13, 0.075, 0.045), fuss * 0.8); c = mix(c, mix(vec3(0.5, 0.5, 0.5), mix(vec3(0.22, 0.12, 0.075), vec3(0.3, 0.13, 0.055), wuchs), rost), sch); r = mix(r, mix(0.3, 0.85, rost), sch); m = sch * (1.0 - rost) * 0.7;
   diffuseColor.rgb = c; roughnessFactor = r; metalnessFactor = m;
   normal = beulen(normal, (n.xy * 2.0 - 1.0) * 1.1 * (1.0 - max(sw, sch)), dFdx(vWelt.xz), dFdy(vWelt.xz));
-}`);
+}`, { SCHNEE: '(0.66 * smoothstep(0.045, 0.13, abs(abs(vGl.x) - vGl.z - 0.036)))' });
 
 const glasStoff = new THREE.MeshStandardMaterial({ color: '#c4d6dc', transparent: true, opacity: 0.2, roughness: 0.12, metalness: 0.1, side: THREE.DoubleSide, depthWrite: false });
 const lin = c => { const f = new THREE.Color(c); return [f.r, f.g, f.b]; };
