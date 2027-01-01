@@ -1,11 +1,11 @@
-# Lädt die Kartendaten für Schmalspurtal: Bahn, Gewässer, Wald und Orte aus OpenStreetMap, Höhen aus Copernicus GLO-30.
+# Lädt die Kartendaten für Schmalspurtal: Bahn, Gewässer, Wald, Orte, Straßen und Gebäude aus OpenStreetMap, Höhen aus Copernicus GLO-30.
 # Wird nur von Hand gestartet. Das Ergebnis liegt als Vorab-Release "karte-roh" bereit und wird mit schmalspurtal/karte/aufbereiten.py verkleinert.
 name: Kartendaten laden
 on:
   workflow_dispatch:
     inputs:
       teil:
-        description: 'alles, decke (Wald, Siedlung, Industrie) oder bahnsteige'
+        description: 'alles, decke (Wald, Siedlung, Industrie), bahnsteige oder strassen (Straßen und Gebäude)'
         default: alles
 permissions:
   contents: write
@@ -25,9 +25,18 @@ jobs:
           python3 ../schmalspurtal/karte/hoehen.py
           rm *.tif; ls -l
       - name: OpenStreetMap-Daten laden
-        if: always()
+        if: always() && inputs.teil != 'strassen'
         run: |
           mkdir -p roh && cd roh && python3 ../schmalspurtal/karte/laden.py ${{ inputs.teil }} && ls -l
+      - name: Straßen und Gebäude aus den Geofabrik-Auszügen
+        if: inputs.teil == 'alles' || inputs.teil == 'strassen'
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq osmium-tool && pip install --quiet osmium opencv-python-headless
+          mkdir -p roh osm && cd osm
+          for g in germany/sachsen germany/sachsen-anhalt germany/thueringen germany/brandenburg germany/bayern/oberfranken czech-republic poland/dolnoslaskie poland/lubuskie; do
+            n=$(basename $g); curl -fsSL --retry 4 -o $n.pbf https://download.geofabrik.de/europe/$g-latest.osm.pbf && osmium extract -b 11.75,50.18,15.15,51.75 -s complete_ways $n.pbf -o a-$n.pbf --no-progress && osmium tags-filter a-$n.pbf w/highway=motorway,motorway_link,trunk,trunk_link,primary,primary_link,secondary,secondary_link,tertiary,tertiary_link,unclassified,residential,living_street,pedestrian w/building n/railway=level_crossing -o b-$n.pbf --no-progress; rm -f $n.pbf a-$n.pbf; done
+          ls -l; osmium merge b-*.pbf -o alle.osm.pbf --no-progress
+          cd ../roh && python3 ../schmalspurtal/karte/strassen.py ../osm/alle.osm.pbf && ls -l
       - name: Ablegen
         if: always()
         env:
