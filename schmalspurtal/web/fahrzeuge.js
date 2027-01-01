@@ -3,7 +3,8 @@ import * as THREE from 'three';
 import { Form } from './form.js';
 import { stoffFlotte, vertreten } from './stoffe.js';
 import { U } from './ursprung.js';
-import { mireo, mireoZiel, desiro, desiroZiel, traxx, containerwagen, kesselwagen } from './zuege4.js';
+import { mireo, mireoMitte, mireoZiel, desiro, desiroZiel, traxx, containerwagen, kesselwagen, KESSEL } from './zuege4.js';
+import { shuttle, shuttleZiel, talent, talentMitte, talentZiel } from './zuege5.js';
 
 const SCHWARZ = '#1b1e21', EISEN = '#33373a', BLANK = '#b9bcbe', W = '#ffffff', ROT = '#a3231b', MESSING = '#d9b45c', GLAS = '#10161b';
 const ZUGLICHT = new THREE.Color().setRGB(0.0025, 0.07, 0.085); // brennt nachts immer
@@ -41,7 +42,7 @@ function er20(k) {
 /** Stirn eines Steuerwagens (Blick nach −x) aus Ringen [x, y, halbe Breite vorn, halbe Breite an der Seite, Eckentiefe] mit gerundeten Ecken; farbe(i, vorn) je Ring. */
 function stirn(f, R, xb, farbe) {
   const ring = ([x, y, b, B, c]) => { const h = [[xb, B], [x + c, B], [x + c * 0.42, b + (B - b) * 0.78], [x + c * 0.1, b + (B - b) * 0.36], [x, b]]; return [...h, ...h.map(([p, q]) => [p, -q]).reverse()].map(([p, q]) => [p, y, q]); }, P = R.map(ring);
-  for (let i = 0; i + 1 < R.length; i++) for (let j = 0; j < 9; j++) { const [art, c] = farbe(i, j > 0 && j < 8); f.mit(art).viereck(P[i][j + 1], P[i][j], P[i + 1][j], P[i + 1][j + 1], c); }
+  for (let i = 0; i + 1 < R.length; i++) for (let j = 0; j < 9; j++) { const [art, c] = farbe(i, j > 0 && j < 8, j); f.mit(art).viereck(P[i][j + 1], P[i][j], P[i + 1][j], P[i + 1][j + 1], c); }
   const [x, y, b, B] = R.at(-1); f.viereck([x, y, b], [xb, y, B], [xb, y, -B], [x, y, -b], farbe(R.length - 2, true)[1]);
   /** Fläche auf der Stirn zwischen zwei Höhen, d Meter davor. */
   return (art, y0, y1, a0, b0, a1, b1, c, d = 0.012) => { const at = y => { let k = 0; while (k < R.length - 2 && y > R[k + 1][1]) k++; const p = R[k], q = R[k + 1]; return p[0] + (q[0] - p[0]) * (y - p[1]) / (q[1] - p[1]) - d; }; f.mit(art).viereck([at(y0), y0, a0], [at(y0), y0, b0], [at(y1), y1, b1], [at(y1), y1, a1], c); };
@@ -49,7 +50,7 @@ function stirn(f, R, xb, farbe) {
 const ZIFFERN = { R: '110101110101101', E: '111100110100111', 6: '011100111101111' };
 /** Zugzielanzeige aus Leuchtpunkten: „RE 6“. */
 function anzeige(platz, y0, y1, farbe) { const h = (y1 - y0) / 5, w = h * 0.95; [['R', -5], ['E', -1], ['6', 4]].forEach(([z, s]) => { for (let i = 0; i < 15; i++) if (ZIFFERN[z][i] === '1') { const y = y1 - h * (Math.floor(i / 3) + 1), q = (s + i % 3) * w; platz('licht', y + h * 0.1, y + h * 0.9, q, q + w * 0.9, q, q + w * 0.9, farbe, 0.03); } }); }
-Object.assign(ZIFFERN, { S: '011100010001110', 2: '110001010100111', B: '110101110101110', 3: '111001011001111', 4: '101101111001001', 0: '111101101101111', 9: '111101111001110', 1: '010110010010111', 7: '111001010010010', 8: '111101111101111', 5: '111100110001110' });
+Object.assign(ZIFFERN, { S: '011100010001110', 2: '110001010100111', B: '110101110101110', 3: '111001011001111', 4: '101101111001001', 0: '111101101101111', 9: '111101111001110', 1: '010110010010111', 7: '111001010010010', 8: '111101111101111', 5: '111100110001110', X: '101101010101101', U: '101101101101111' });
 /** Betriebsnummer aus Punkten der Größe w: vorn (Blick auf +x) oder an der Seite. */
 function schild(f, x, y, text, w, c) { const n = text.length * 4 - 1; f.mit('lack'); [...text].forEach((z, i) => { for (let q = 0; q < 15; q++) if (ZIFFERN[z]?.[q] === '1') { const v = (n / 2 - i * 4 - q % 3) * w, h = y + (4 - Math.floor(q / 3)) * w * 1.15; f.viereck([x, h, v], [x, h, v - w], [x, h + w * 1.15, v - w], [x, h + w * 1.15, v], c); } }); }
 function schildSeite(f, x, y, z, text, w, c, s) { const n = text.length * 4 - 1; f.mit('lack'); [...text].forEach((t, i) => { for (let q = 0; q < 15; q++) if (ZIFFERN[t]?.[q] === '1') { const u = x + s * (i * 4 + q % 3 - n / 2) * w, h = y + (4 - Math.floor(q / 3)) * w * 1.15; f.viereck([u, h, z], [u + s * w, h, z], [u + s * w, h + w * 1.15, z], [u, h + w * 1.15, z], c); } }); }
@@ -141,8 +142,8 @@ function rumpf(f, L, A, kopf = 0) {
   for (const s of kopf ? [1] : [-1, 1]) { f.mit('guss').box(s * (h + 0.1), 1.0, 0, 0.24, 2.5, 1.5, SCHWARZ); puffer(f, s * h, 1.05, 0.875); }
   return B;
 }
-function fenster(f, B, X, y, b, h, rahmen) { for (const s of [-1, 1]) for (const x of X) { if (rahmen) f.mit('stahl').box(x, y - 0.05, s * (B + 0.004), b + 0.1, h + 0.1, 0.014, rahmen); f.mit('fenster').box(x, y, s * (B + 0.012), b, h, 0.014, ZUGLICHT); } }
-function tuer(f, B, x, y0, b, h, c, fensterH = 0.8) { for (const s of [-1, 1]) { f.mit('lack').box(x, y0, s * (B + 0.008), b, h, 0.02, c); for (const q of [-1, 1]) f.mit('fenster').box(x + q * b / 4, y0 + h - fensterH - 0.2, s * (B + 0.02), b * 0.3, fensterH, 0.014, ZUGLICHT); f.mit('guss').box(x, y0, s * (B + 0.02), 0.03, h, 0.012, SCHWARZ).box(x, y0 - 0.5, s * (B - 0.12), b * 0.85, 0.05, 0.26, EISEN); } }
+function fenster(f, B, X, y, b, h, rahmen) { for (const s of [-1, 1]) for (const x of X) { if (rahmen) f.mit('stahl').box(x, y - 0.05, s * (B + 0.004), b + 0.1, h + 0.1, 0.014, rahmen); f.mit('fenster').box(x, y, s * (B + 0.012), b, h, 0.014, ETLICHT); } }
+function tuer(f, B, x, y0, b, h, c, fensterH = 0.8) { for (const s of [-1, 1]) { f.mit('lack').box(x, y0, s * (B + 0.008), b, h, 0.02, c); for (const q of [-1, 1]) f.mit('fenster').box(x + q * b / 4, y0 + h - fensterH - 0.2, s * (B + 0.02), b * 0.3, fensterH, 0.014, ETLICHT); f.mit('guss').box(x, y0, s * (B + 0.02), 0.03, h, 0.012, SCHWARZ).box(x, y0 - 0.5, s * (B - 0.12), b * 0.85, 0.05, 0.26, EISEN); } }
 const ALT = { unten: '#c9cbc9', band: '#2c49a3', oben: '#c9cbc9', dach: '#a5a6a5' }, GELB = '#e8c51c';
 /** Abteilwagen der Reichsbahn aus den 1980er Jahren in der Farbgebung des RE 6. */
 function abteil() { const f = new Form(), L = 26.1, B = rumpf(f, L, ALT); fenster(f, B, Array.from({ length: 11 }, (_, i) => -9.6 + i * 1.92), 2.05, 1.32, 0.92, '#d9dbd9'); for (const s of [-1, 1]) tuer(f, B, s * 12.25, 1.1, 0.95, 2.1, GELB); f.mit('stahl'); for (const x of [-9, -5, -1, 3, 7, 10]) f.rund(x, 3.98, 0, 0.5, 0.14, 0.5, '#77736c', 0.04); return f.geometrie(); }
@@ -168,7 +169,7 @@ function dosto(kopf, sbahn) {
   const x0 = kopf ? -h + 2.0 : -h; f.mit('lack'); laengs(f, SEITE, x0, h, R); f.box(0, 0.42, 0, 15.2, 0.76, B * 2, R).box(0, 0.36, 0, 15.2, 0.1, B * 2 + 0.02, H); f.mit('stahl'); laengs(f, kreisbogen(B - 0.12, 3.72, 0.88), x0, h, D); f.mit('guss').box(9.9, 0.62, 0, 5.4, 0.54, 2.2, '#303437').box(-9.9, 0.62, 0, 5.2, 0.54, 2.2, '#303437');
   f.mit('lack'); for (const s of [-1, 1]) f.box((x0 + h) / 2, 2.52, s * (B + 0.004), h - x0 - 0.3, 0.07, 0.012, H);
   const OBEN = Array.from({ length: kopf ? 12 : 13 }, (_, i) => -9.5 + i * 1.68 + (kopf ? 1.2 : 0)), UNTEN = Array.from({ length: 6 }, (_, i) => -4.2 + i * 1.68);
-  for (const s of [-1, 1]) { for (const x of OBEN) f.mit('fenster').viereck(...(q => s > 0 ? q : [q[1], q[0], q[3], q[2]])([[x - 0.62, 2.96, s * (B + 0.008)], [x + 0.62, 2.96, s * (B + 0.008)], [x + 0.62, 3.62, s * (B - 0.09)], [x - 0.62, 3.62, s * (B - 0.09)]]), ZUGLICHT); }
+  for (const s of [-1, 1]) { for (const x of OBEN) f.mit('fenster').viereck(...(q => s > 0 ? q : [q[1], q[0], q[3], q[2]])([[x - 0.62, 2.96, s * (B + 0.008)], [x + 0.62, 2.96, s * (B + 0.008)], [x + 0.62, 3.62, s * (B - 0.09)], [x - 0.62, 3.62, s * (B - 0.09)]]), ETLICHT); }
   fenster(f, B, UNTEN, 1.02, 1.26, 0.86, null); fenster(f, B, [10.4, 11.9, ...(kopf ? [] : [-10.4, -11.9])], 1.72, 1.1, 0.8, null); for (const x of [-6.6, 6.6]) tuer(f, B, x, 0.52, 1.7, 2.05, '#dfe0dc', 0.95);
   for (const s of [-1, 1]) { if (kopf && s < 0) continue; f.mit('guss').box(s * (h + 0.1), 1.2, 0, 0.24, 2.4, 1.5, SCHWARZ); puffer(f, s * h); }
   if (kopf) {
@@ -244,19 +245,19 @@ const treib = () => { const f = new Form('stahl'); f.koerper(new THREE.BoxGeomet
 
 // ---------- Flotte ----------
 const BAU = {
-  er20: () => er20(1), er20b: () => er20(2), abteil, steuer, dosto: () => dosto(false), dostoS: () => dosto(true), dostoSB: () => dosto(true, true), mireokopf: () => mireo(false), mireokopfP: () => mireo(true), desirokopf: () => desiro(false), desirokopfS: () => desiro(true), traxxP: () => traxx(0), traxxGP: () => traxx(1), contA: () => containerwagen(false), contB: () => containerwagen(true), kessel: kesselwagen, dampf, schmalwagen: () => schmalwagen(false), schmalgepaeck: () => schmalwagen(true),
+  er20: () => er20(1), er20b: () => er20(2), abteil, steuer, dosto: () => dosto(false), dostoS: () => dosto(true), dostoSB: () => dosto(true, true), mireokopf: () => mireo(false), mireokopfP: () => mireo(true), desirokopf: () => desiro(false), desirokopfS: () => desiro(true), deskopf1: () => desiro(false, 1), deskopf1S: () => desiro(true, 1), mireomitte: () => mireoMitte(false), mireomitteP: () => mireoMitte(true), shuttle0: () => shuttle(0), shuttle1: () => shuttle(1), talentkopf: talent, talentmitte: () => talentMitte(false), talentmitteP: () => talentMitte(true), traxxP: () => traxx(0), traxxGP: () => traxx(1), contA: () => containerwagen(false), contB: () => containerwagen(true), kessel: kesselwagen, dampf, schmalwagen: () => schmalwagen(false), schmalgepaeck: () => schmalwagen(true),
   etkopf: () => etkopf(false, false), etkopfS: () => etkopf(false, true), akkukopf: () => etkopf(true, false), akkukopfS: () => etkopf(true, true), etmitte: () => etmitte(false), akkumitte: () => etmitte(true), etmitteP: () => etmitte(false, true), akkumitteP: () => etmitte(true, true), unterarm, oberarm, wippe,
   g_lok: () => gestell(2.7, 1.02, 0.5), g_wagen: () => gestell(2.5, 1.0, 0.46), g_schmal: () => gestell(1.3, 0.62, 0.36), a_lok: () => achse(0.55, 0.75), a_wagen: () => achse(0.46, 0.75), a_schmal: () => achse(0.375, 0.4), rad: () => speichenrad(0.4, 0.4, 9, true), lauf: () => speichenrad(0.275, 0.4, 8, false), kuppel: () => stange(4.15, [-2, -1, 0, 1, 2]), treib,
 };
 const ET_WAGEN = ['etkopf', 'etkopfS', 'akkukopf', 'akkukopfS', 'etmitte', 'akkumitte', 'etmitteP', 'akkumitteP'];
-const NEU4 = ['mireokopf', 'mireokopfP', 'desirokopf', 'desirokopfS', 'dostoSB', 'contA', 'contB', 'kessel'];
+const NEU4 = ['mireokopf', 'mireokopfP', 'desirokopf', 'desirokopfS', 'dostoSB', 'contA', 'contB', 'kessel', 'deskopf1', 'deskopf1S', 'mireomitte', 'mireomitteP', 'shuttle0', 'shuttle1', 'talentkopf', 'talentmitte', 'talentmitteP'];
 const PLATZ = { ...Object.fromEntries(NEU4.map(n => [n, 40])), contA: 90, contB: 90, kessel: 150, traxxP: 24, traxxGP: 24, unterarm: 60, oberarm: 60, wippe: 60, ...Object.fromEntries(ET_WAGEN.map(n => [n, 48])), er20: 24, er20b: 24, abteil: 96, steuer: 24, dosto: 72, dostoS: 24, dampf: 20, schmalwagen: 80, schmalgepaeck: 20, g_lok: 160, g_wagen: 520, g_schmal: 200, a_lok: 320, a_wagen: 1040, a_schmal: 400, rad: 100, lauf: 40, kuppel: 40, treib: 40 };
 /** Achsen je Drehgestell: [Drehgestell, Achse, Radius, halber Achsstand] */
 const UNTEN = { ...Object.fromEntries(NEU4.map(n => [n, ['g_wagen', 'a_wagen', 0.46, 1.25]])), traxxP: ['g_lok', 'a_lok', 0.55, 1.3], traxxGP: ['g_lok', 'a_lok', 0.55, 1.3], ...Object.fromEntries(ET_WAGEN.map(n => [n, ['g_wagen', 'a_wagen', 0.46, 1.25]])), er20: ['g_lok', 'a_lok', 0.55, 1.35], er20b: ['g_lok', 'a_lok', 0.55, 1.35], abteil: ['g_wagen', 'a_wagen', 0.46, 1.25], steuer: ['g_wagen', 'a_wagen', 0.46, 1.25], dosto: ['g_wagen', 'a_wagen', 0.46, 1.25], dostoS: ['g_wagen', 'a_wagen', 0.46, 1.25], schmalwagen: ['g_schmal', 'a_schmal', 0.375, 0.65], schmalgepaeck: ['g_schmal', 'a_schmal', 0.375, 0.65] };
 const lack = new THREE.Color(), M = new THREE.Matrix4(), T = new THREE.Matrix4(), K = new THREE.Matrix4(), A = [], B = [];
 export const WAGENFARBEN = ['#33502f', '#2f4a30', '#374f2c', '#2c4631'], KISTEN = ['#7a2f22', '#27507a', '#b9bcb8', '#2f6b48', '#c06a1f', '#4b5257', '#8f1f24', '#d0c9b4', '#1f6f86'];
 /** Zugzielanzeigen: Name des Netzes „L:<Kopf>:<Linie>“. */
-const ZIELE = { mireokopf: mireoZiel, mireokopfP: mireoZiel, desirokopf: desiroZiel, desirokopfS: desiroZiel, dostoSB: dostoZiel };
+const ZIELE = { mireokopf: mireoZiel, mireokopfP: mireoZiel, desirokopf: desiroZiel, desirokopfS: desiroZiel, dostoSB: dostoZiel, deskopf1: desiroZiel, deskopf1S: desiroZiel, shuttle0: shuttleZiel(0), shuttle1: shuttleZiel(1), talentkopf: talentZiel };
 export class Flotte {
   constructor(szene) {
     this.szene = szene; this.netze = {}; this.nahweite = 220;
@@ -275,8 +276,8 @@ export class Flotte {
     for (const z of zuege) {
       z.mitte(A); const d = Math.hypot(A[0] - p.x, A[2] - p.z); z.weit = d; if (d > 3200) continue; const farbe = WAGENFARBEN[z.id % 4], umZ = z.um ? -1 : 1;
       z.T.wagen.forEach((w, i) => { const um = z.T.gueter ? (i ? z.gedreht : z.lokRueck) ? -1 : 1 : umZ;
-        z.fahrzeug(i, A, B); const mx = (A[0] + B[0]) / 2, my = (A[1] + B[1]) / 2, mz = (A[2] + B[2]) / 2; if (!blick.sieht(mx, my + 2, mz, 18)) return; const e = Math.hypot(mx - p.x, my - p.y, mz - p.z); this.fein = e < this.nahweite; if (w[4]) for (let q = 0; q < 5; q++) [A[q], B[q]] = [B[q], A[q]]; this.lage(A, B, M); this.dazu(w[0], M, w[0].startsWith('cont') ? KISTEN[(z.id * 5 + i * 7) % KISTEN.length] : farbe); if (e > 900) return;
-        if (z.T.strom) { if (w[0].endsWith('P')) this.buegel(z); } if ((w[0].includes('kopf') || w[0] === 'dostoSB') && e < 260) this.dazu('L:' + (ZIELE[w[0]] ? w[0] : 'et') + ':' + z.linie, M);
+        z.fahrzeug(i, A, B); const mx = (A[0] + B[0]) / 2, my = (A[1] + B[1]) / 2, mz = (A[2] + B[2]) / 2; if (!blick.sieht(mx, my + 2, mz, 18)) return; const e = Math.hypot(mx - p.x, my - p.y, mz - p.z); this.fein = e < this.nahweite; if (w[4]) for (let q = 0; q < 5; q++) [A[q], B[q]] = [B[q], A[q]]; this.lage(A, B, M); this.dazu(w[0], M, w[0].startsWith('cont') ? KISTEN[(z.id * 5 + i * 7) % KISTEN.length] : w[0] === 'kessel' ? KESSEL[(z.id * 3 + (i * i >> 1)) % KESSEL.length] : farbe); if (e > 900) return;
+        if (z.T.strom) { if (w[0].endsWith('P')) this.buegel(z); } if ((w[0].includes('kopf') || ZIELE[w[0]]) && e < 260) { const l = 'L:' + (ZIELE[w[0]] ? w[0] : 'et') + ':' + z.linie; this.dazu(l, M); if (w[0].startsWith('shuttle')) { T.makeRotationY(Math.PI); T.premultiply(M); this.dazu(l, T); } }
         if (w[0] === 'dampf') return this.raeder(z, um);
         const [g, a, r, h] = UNTEN[w[0]], win = -z.winkel / r * um; for (const q of w[5] === undefined || w[5] === 'AB' ? [A, B] : w[5] === 'B' ? [B] : []) { const s = Math.sign((A[0] - B[0]) * q[3] + (A[2] - B[2]) * q[4]) || 1; K.set(q[3] * s, 0, -q[4] * s, q[0] - U.x, 0, 1, 0, q[1], q[4] * s, 0, q[3] * s, q[2] - U.z, 0, 0, 0, 1); this.dazu(g, K); if (e < 400) for (const x of [-h, h]) { T.makeRotationZ(win).setPosition(x, r, 0); T.premultiply(K); this.dazu(a, T); } }
       });

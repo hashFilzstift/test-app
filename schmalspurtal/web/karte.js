@@ -4,7 +4,7 @@ import { klemme } from './form.js';
 import { DECKE } from './erde.js';
 
 const $ = id => document.getElementById(id), SCHRIFT = '"DIN Alternate","Bahnschrift","Avenir Next",system-ui,sans-serif';
-const ROST = '#b08a72';
+const ROST = '#8a5740';
 export const FARBEN = { draht: '#c8231b', diesel: '#27313f', schmal: '#d97a00' };
 const BODEN = { [DECKE.feld]: [226, 226, 190], [DECKE.wald]: [172, 199, 148], [DECKE.ort]: [214, 203, 194], [DECKE.werk]: [203, 193, 204], [DECKE.tagebau]: [226, 203, 160], [DECKE.heide]: [206, 188, 164], [DECKE.gruen]: [212, 217, 186], [DECKE.gleisfeld]: [208, 203, 200] };
 const MIN = 0.0012, MAX = 4, GENAU = 0.045; // Bildpunkte je Meter; ab GENAU erscheint jedes einzelne Gleis
@@ -50,6 +50,24 @@ export class Karte {
     for (const i of G.im(x0, z0, x1, z1)) { const e = G.kanten[G.wem[i]], k = (e.spur < 1.3 ? 'schmal' : sp.bahn.draht[e.id] ? 'draht' : 'diesel') + (e.kl < 2 ? 1 : 0) + (sp.bahn.an[e.id] < 2 ? 'x' : '') + (e.tunnel ? 't' : ''); let l = T.get(k); if (!l) T.set(k, l = []); l.push(i); }
     g.lineCap = 'round'; for (const eigen of [false, true]) for (const haupt of ['0', '1']) for (const [k, l] of T) { if (!k.includes(haupt) || k.includes('x') === eigen) continue; g.strokeStyle = eigen ? FARBEN[k.replace(/[01]x?t?$/, '')] : ROST; g.globalAlpha = (haupt === '1' ? 1 : 0.62) * (eigen ? 1 : 0.7); g.lineWidth = Math.max(haupt === '1' ? 1.5 : 0.8, Math.min(5, m * 1.7)); g.setLineDash(k.endsWith('t') ? [6, 6] : []); g.beginPath(); for (const i of l) { g.moveTo((X[i] - this.x) * m + this.hb, (Z[i] - this.z) * m + this.hh); g.lineTo((X[i + 1] - this.x) * m + this.hb, (Z[i + 1] - this.z) * m + this.hh); } g.stroke(); } g.globalAlpha = 1; g.setLineDash([]);
   }
+  /** Straßen nach Wichtigkeit: von weitem nur Autobahnen, ganz nah jede Gasse und jedes Haus. */
+  strassen(x0, z0, x1, z1) {
+    const g = this.g, m = this.m, S = this.sp.strassen, X = S.X, Z = S.Z, kl = m < 0.0042 ? 0 : m < 0.01 ? 2 : m < 0.02 ? 3 : m < 0.045 ? 4 : m < 0.09 ? 5 : 7; g.setLineDash([]); g.lineJoin = g.lineCap = 'round';
+    if (m > 0.2) { const D = this.sp.welt.haeuser.daten; g.fillStyle = '#b9a99c'; g.beginPath(); for (let i = Math.floor(x0 / 100); i <= Math.floor(x1 / 100); i++) for (let j = Math.floor(z0 / 100); j <= Math.floor(z1 / 100); j++) D.im(i, j, k => { const w = D.dreh[k] / 64 * Math.PI, c = Math.cos(w) * m, s = Math.sin(w) * m, l = D.L[k] / 4, b = D.B[k] / 4, x = (D.X[k] / 2 - this.x) * m + this.hb, y = (D.Z[k] / 2 - this.z) * m + this.hh; g.moveTo(x + c * l + s * b, y - s * l + c * b); g.lineTo(x - c * l + s * b, y + s * l + c * b); g.lineTo(x - c * l - s * b, y + s * l - c * b); g.lineTo(x + c * l - s * b, y - s * l - c * b); }); g.fill(); }
+    const P = [0, 1, 2, 3, 4, 5].map(() => new Path2D()), art = k => k < 5 ? k : 5;
+    if (m < 0.03) { const G = this.grob ??= this.grobBauen(); for (const q of G) { if (q.kl > kl || q.x1 < x0 || q.x0 > x1 || q.z1 < z0 || q.z0 > z1) continue; const p = P[q.kl], W = q.P; for (let i = 0; i < W.length; i += 2) { const x = (W[i] - this.x) * m + this.hb, y = (W[i + 1] - this.z) * m + this.hh; i ? p.lineTo(x, y) : p.moveTo(x, y); } } }
+    else for (const i of S.im(x0, z0, x1, z1)) { const w = S.wem[i], k = S.kl[w]; if (k > kl || S.tunnel(w)) continue; const p = P[art(k)]; p.moveTo((X[i] - this.x) * m + this.hb, (Z[i] - this.z) * m + this.hh); p.lineTo((X[i + 1] - this.x) * m + this.hb, (Z[i + 1] - this.z) * m + this.hh); }
+    const F = ['#f0a04b', '#f4bd62', '#f7d774', '#fbeeb0', '#ffffff', '#ffffff'], R = ['#c26a1c', '#c98a2c', '#c9a437', '#b9a86a', '#b4aea4', '#c4beb4'], B = [11, 8, 7.5, 7, 6, 5].map((b, k) => Math.max(b * m, [m < 0.0042 ? 1.1 : 2, 1.9, 1.5, 1.2, 1.1, 0.9][k])); g.globalAlpha = m < 0.0042 ? 0.6 : m < 0.03 ? 0.7 : 0.9;
+    for (let k = Math.min(5, kl); k >= 0; k--) { if (B[k] > 1.4) { g.strokeStyle = R[k]; g.lineWidth = B[k] + 1.3; g.stroke(P[k]); } } for (let k = Math.min(5, kl); k >= 0; k--) { g.strokeStyle = B[k] > 1.4 ? F[k] : R[k]; g.lineWidth = B[k]; g.stroke(P[k]); } g.globalAlpha = 1;
+  }
+  /** Wichtige Straßen mit wenigen Punkten für die weite Ansicht, dazu Stellen für die Nummernschilder. */
+  grobBauen() {
+    const S = this.sp.strassen, G = []; this.schilder = []; for (let w = 0; w < S.zahl; w++) { const kl = S.kl[w]; if (kl > 4 || S.merk[w] & 8 && kl > 0) continue; const a = S.von[w], b = S.von[w + 1] - 1, P = [S.X[a], S.Z[a]]; let x0 = P[0], x1 = P[0], z0 = P[1], z1 = P[1]; for (let i = a + 1; i <= b; i++) { const x = S.X[i], z = S.Z[i]; if (i < b && Math.hypot(x - P.at(-2), z - P.at(-1)) < 90) continue; P.push(x, z); x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); } G.push({ kl, P, x0, x1, z0, z1 }); const n = S.nummern[S.nr[w]]; if (n && /^[AB] ?\d/.test(n) && !(S.merk[w] & 8)) { const i = (a + b) >> 1; this.schilder.push([S.X[i], S.Z[i], n.split(';')[0], kl]); } } return G;
+  }
+  /** Nummern der Autobahnen und Bundesstraßen, je Nummer mit Abstand. */
+  nummern(frei, belegt, B, H) {
+    const g = this.g, m = this.m, da = new Map(); g.font = `bold 11px ${SCHRIFT}`; if (m < 0.0028) return; for (const a of [true, false]) { if (!a && m < 0.0075) break; for (const [x_, z_, n] of this.schilder ?? []) { if (n[0] === 'A' !== a) continue; const [x, y] = this.bild(x_, z_); if (x < 20 || y < 60 || x > B - 20 || y > H - 90) continue; const l = da.get(n) ?? da.set(n, []).get(n); if (l.some(q => Math.hypot(q[0] - x, q[1] - y) < 210)) continue; const t = a ? n.replace(/^A ?/, 'A ') : n.replace(/^B ?/, ''), b = g.measureText(t).width / 2 + 5, r = [x - b, y - 8, x + b, y + 8]; if (!frei(r)) continue; l.push([x, y]); belegt.push(r); g.beginPath(); g.roundRect(r[0], r[1], b * 2, 16, a ? 5 : 2); g.fillStyle = a ? '#1f5fae' : '#f5cf2e'; g.fill(); g.lineWidth = 1.2; g.strokeStyle = a ? '#fff' : '#2a2a22'; g.stroke(); g.fillStyle = a ? '#fff' : '#1c1c18'; g.fillText(t, x, y + 0.5); } }
+  }
   zeichnen() {
     const B = innerWidth, H = innerHeight, D = Math.min(devicePixelRatio || 1, 2), sp = this.sp, wahl = sp.markiert, jetzt = [this.x, this.z, this.m, B, H, D, wahl?.id, wahl?.name, sp.bahn.nr, sp.vorschau?.length, sp.leitung.zuege.map(z => Math.round(z.s * this.m)).join('/')].join(); if (jetzt === this.alt) return; this.alt = jetzt;
     const g = this.g, m = this.m, L = sp.land, S = sp.strecken; this.hb = B / 2; this.hh = H / 2; if (this.c.width !== Math.round(B * D) || this.c.height !== Math.round(H * D)) { this.c.width = Math.round(B * D); this.c.height = Math.round(H * D); }
@@ -60,6 +78,7 @@ export class Karte {
     g.strokeStyle = '#7fb4d6'; g.lineJoin = g.lineCap = 'round'; for (const f of L.fluesse) { const h = f.P[f.P.length >> 1].h, b = h * 2 * m; if (h < (m < 0.004 ? 8 : m < 0.01 ? 5 : 0)) continue; if (b < 4) { g.lineWidth = Math.max(0.9, b); g.beginPath(); this.linie(f.P); g.stroke(); continue; } for (let i = 0; i + 1 < f.P.length; i++) { const p = f.P[i], q = f.P[i + 1]; if (Math.max(p.x, q.x) < x0 - 80 || Math.min(p.x, q.x) > x1 + 80 || Math.max(p.z, q.z) < z0 - 80 || Math.min(p.z, q.z) > z1 + 80) continue; g.lineWidth = (p.h + q.h) * m; g.beginPath(); this.linie([p, q]); g.stroke(); } }
     g.save(); g.beginPath(); g.rect(bx, by, q.b * q.s * m, q.h * q.s * m); g.clip();
     for (const r of L.grenzen) { g.strokeStyle = r.art ? '#8c8f94aa' : '#0f3d7a66'; g.lineWidth = r.art ? 1.4 : 3; g.setLineDash(r.art ? [6, 5] : []); g.beginPath(); this.linie(r.P, true); g.stroke(); } g.setLineDash([]); g.restore();
+    this.strassen(x0, z0, x1, z1);
     // Trassen: weißer Rand, dann nach Art gefärbt; zweigleisige dicker
     if (m >= GENAU) this.gleisplan(x0, z0, x1, z1);
     const da = (m >= GENAU ? [] : S.kanten).filter(e => e.x1 > x0 && e.x0 < x1 && e.z1 > z0 && e.z0 < z1), dick = klemme(m * 70, 0.55, 1.5);
@@ -73,6 +92,7 @@ export class Karte {
     for (const n of alle) { if (n.wert > grenze && n !== wahl) continue; const [x, y] = this.bild(n.x, n.z); if (x < -70 || y < -20 || x > B + 70 || y > H + 40) continue; sicht.push([x, y, n]); }
     for (const [x, y, n] of [...sicht].reverse()) { const r = n === wahl ? 8 : n.wert < 3 ? 5.5 : m > 0.009 || n.wert < 4.6 ? 4 : 2.6; g.fillStyle = n === wahl ? '#ffd23f' : '#fbfaf6'; g.strokeStyle = '#0f3d7a'; g.lineWidth = r > 3 ? 2.4 : 1.4; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill(); g.stroke(); }
     for (const [x, y, n] of sicht) { const gross = n.wert < 3 || n === wahl, p = gross ? 14 : 12; g.font = `bold ${p}px ${SCHRIFT}`; const b = g.measureText(n.name).width / 2 + 6, r = [x - b, y - 12 - p, x + b, y - 6]; if (!frei(r) && n !== wahl) { if (m > 0.009 || n.wert < 4) this.punkte.push([x, y, n]); continue; } belegt.push(r); this.punkte.push([x, y, n]); g.fillStyle = '#0f3d7a'; g.beginPath(); g.roundRect(r[0], r[1], b * 2, p + 5, 3); g.fill(); g.fillStyle = '#fff'; g.fillText(n.name, x, r[1] + (p + 5) / 2 + 0.5); }
+    this.nummern(frei, belegt, B, H);
     if (m > 0.0045) { g.font = `italic 13px ${SCHRIFT}`; g.fillStyle = '#1d5b86'; for (const s of L.seen) if (s.name && (s.x1 - s.x0) * m > 60) { const [x, y] = this.bild((s.x0 + s.x1) / 2, (s.z0 + s.z1) / 2), b = g.measureText(s.name).width / 2, r = [x - b, y - 8, x + b, y + 8]; if (frei(r)) { belegt.push(r); g.fillText(s.name, x, y); } } }
     // Züge
     // Güterbahnhöfe: orange Kiste neben dem Bahnhof, nah auch mit Namen

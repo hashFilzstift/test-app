@@ -12,7 +12,7 @@ Eisenbahnspiel fürs iPhone auf der echten Karte von Sachsen. three.js 0.188, l�
 - Strecken kaufen und instand setzen. Was dem Spieler nicht gehört, ist rostig und zugewachsen.
 - Eingleisige Abschnitte zweigleisig ausbauen (`zweitgleis.js`): neues Gleis mit Weichen an beiden Enden, Bahnsteige an Haltepunkten.
 - `bahn.js`: Besitz, Blockabschnitte, Bahnsteige, Fahrwege. `fahrt.js`: Züge, Fahrplan, Belegung ohne Verklemmen, Umsetzen der Dampflok. `betrieb.js`: Geld, Kauf, Speichern, Oberfläche. `signalbild.js`: Signale.
-- Normalspur und 750 mm sind getrennte Netze. Güterverkehr folgt später.
+- Normalspur und 750 mm sind getrennte Netze. Güterverkehr kam in Etappe 4 dazu.
 - Spielstand ab Version 3 mit Strecken und Zügen; Stände der Versionen 1 und 2 werden weiter geladen.
 
 ## Oberleitung und Elektrozüge (Etappe 3)
@@ -27,9 +27,19 @@ Eisenbahnspiel fürs iPhone auf der echten Karte von Sachsen. three.js 0.188, l�
 - Güterverkehr: Container- und Kesselwagenzüge zwischen echten Güterstandorten. Sie halten auf den passenden Nebengleisen am nächsten Bahnhof, nicht im Werk selbst. Die Lok setzt am Ende um.
 - Preise, Mengen, Akkuinhalt, Verbrauch und Takt der Güterzüge sind Spielwerte.
 
+## Sachsen ausgebaut: Straßen, Häuser, mehr Linien
+
+Der früher geplante Ausbau auf ganz Deutschland ist gestrichen, das Spiel bleibt bei Sachsen.
+
+- `strassen.js`: alle öffentlichen Straßen mit Markierung, Gehwegen, Brücken, Unterführungen und Bahnübergängen. Das Gelände wird unter die Straßen gelegt (`anStrassen` in `welt.js`). `verkehr.js`: Autos rund um die Kamera, sie warten vor geschlossenen Übergängen. Die Schranken richten sich nach den Zügen.
+- `haeuser.js`: Gebäude ab 38 m² Grundfläche als Rechteck an ihrer echten Stelle. Art und Höhe stammen aus OpenStreetMap, wo sie eingetragen sind, sonst sind sie nach Größe und Lage geschätzt. Die Fassaden sind erfunden. Häuser, die den Blick auf den Zug versperren, werden ausgeblendet.
+- `zuege5.js`: Regio-Shuttle und Talent 2. `zuege4.js`: Mireo, Desiro, TRAXX und Kesselwagen nach Fotos überarbeitet.
+- `linien.js`: rund 50 Linien als Vorschläge, nach Gegend sortiert. Vereinfacht sind: RB 71 endet in Neustadt, RB 22 in Zeitz, und Halte ohne passenden Bahnsteig in den Kartendaten entfallen.
+- Breite der Straßen ohne Angabe, Verkehrsdichte, Tempo der Autos und die Ausstattung der Übergänge ohne Eintrag sind Spielwerte.
+
 ## Fahrzeuge
 
-Alle Fahrzeuge sind in `fahrzeuge.js` und `zuege4.js` selbst im Code modelliert, an Vorbilder angelehnt und ohne Logos oder Schriftzüge: Diesellok nach Siemens ER20 (Baureihe 223), Reichsbahn-Abteilwagen mit Steuerwagen, rote Doppelstockwagen mit Steuerwagen, 750-mm-Dampflok nach Baureihe 99.77-79 mit Schmalspurwagen, elektrische Triebzüge nach Baureihe 1440 (Drei- und Fünfteiler) und 1440.4 mit Akku. Texturen entstehen im Code.
+Alle Fahrzeuge sind in `fahrzeuge.js`, `zuege4.js`, `zuege5.js` und `verkehr.js` selbst im Code modelliert, an Vorbilder angelehnt und ohne Logos oder Schriftzüge: Diesellok nach Siemens ER20 (Baureihe 223), Reichsbahn-Abteilwagen mit Steuerwagen, rote Doppelstockwagen mit Steuerwagen, 750-mm-Dampflok nach Baureihe 99.77-79 mit Schmalspurwagen, elektrische Triebzüge nach Baureihe 1440 (Drei- und Fünfteiler) und 1440.4 mit Akku. Texturen entstehen im Code.
 
 ## Maßstab
 
@@ -37,13 +47,15 @@ Alle Fahrzeuge sind in `fahrzeuge.js` und `zuege4.js` selbst im Code modelliert,
 
 ## Kartendaten
 
-Bahnnetz, Bahnhöfe, Gewässer, Orte, Grenzen und Bodenbedeckung: **© OpenStreetMap-Mitwirkende**, [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/), geladen über die Overpass-Schnittstelle. Die daraus abgeleiteten Daten in `karte/daten/` stehen ebenfalls unter der ODbL 1.0.
+Bahnnetz, Bahnhöfe, Gewässer, Orte, Grenzen und Bodenbedeckung: **© OpenStreetMap-Mitwirkende**, [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/), geladen über die Overpass-Schnittstelle. Straßen, Bahnübergänge und Gebäude stammen aus den OpenStreetMap-Auszügen der Geofabrik, gleiche Lizenz. Die daraus abgeleiteten Daten in `karte/daten/` stehen ebenfalls unter der ODbL 1.0.
 
 Höhen: **Copernicus DEM GLO-30**, © DLR e.V. 2010-2014 und © Airbus Defence and Space GmbH 2014-2018, bereitgestellt im Rahmen von COPERNICUS durch die Europäische Union und die ESA; alle Rechte vorbehalten.
 
-Jedes in OpenStreetMap eingetragene Eisenbahngleis liegt an seiner echten Stelle, auch in Bahnhöfen (`gleise.bin`). Die Höhe je Gleis ist aus dem Geländemodell mit Höchststeigungen berechnet. Bahnsteige, Empfangsgebäude, Lokschuppen und Drehscheiben stehen auf ihrem echten Grundriss, Wohnhäuser sind nach Siedlungsflächen verteilt. `netz.json` enthält das vereinfachte Streckennetz für Karte und Suche.
+Jedes in OpenStreetMap eingetragene Eisenbahngleis liegt an seiner echten Stelle, auch in Bahnhöfen (`gleise.bin`). Die Höhe je Gleis ist aus dem Geländemodell mit Höchststeigungen berechnet. Bahnsteige, Empfangsgebäude, Lokschuppen und Drehscheiben stehen auf ihrem echten Grundriss, alle anderen Gebäude stehen vereinfacht als Rechteck an ihrer echten Stelle. `netz.json` enthält das vereinfachte Streckennetz für Karte und Suche.
 
 Neu erzeugen:
 
 1. Workflow „Kartendaten laden“ von Hand starten, er legt die Rohdaten im Vorab-Release `karte-roh` ab.
 2. Alle Dateien nach `roh/` laden, dann `strecken.py`, `gewaesser.py`, `gleise.py` und `packen.py` aus `karte/` nacheinander mit `roh` aufrufen, `packen.py` zusätzlich mit `karte/daten`.
+3. `node karte/ergaenzen.mjs` schließt einzelne Lücken im Streckennetz.
+4. Für Straßen und Gebäude den Workflow mit `teil=strassen` starten, dann `strassen_packen.py roh karte/daten` aufrufen.

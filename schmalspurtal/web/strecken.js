@@ -7,7 +7,7 @@ export class Strecken {
     const N = land.netz;
     // schmal: 0 Normalspur, 1 Schmalspur, 2 beides
     this.knoten = N.knoten.map(([x, z, y, name, kat, bf, schmal, sachsen], id) => ({ id, x, z, y: y / 100, name, kat, bf: !!bf, schmal: schmal ?? 0, sachsen: !!sachsen, arme: [], paare: null }));
-    this.kanten = N.kanten.map((k, id) => {
+    this.kanten = [...N.kanten, ...N.zusatz?.kanten ?? []].map((k, id) => {
       const P = lauf(k.p), e = { id, a: k.a, b: k.b, meter: k.m, schmal: !!k.s, gleise: k.g, draht: !!k.d, tempo: k.v, nr: k.r, name: k.n, tunnel: k.t, bruecken: k.u, P, x0: Infinity, x1: -Infinity, z0: Infinity, z1: -Infinity };
       for (const p of P) { e.x0 = Math.min(e.x0, p.x); e.x1 = Math.max(e.x1, p.x); e.z0 = Math.min(e.z0, p.z); e.z1 = Math.max(e.z1, p.z); }
       this.knoten[k.a].arme.push([id, 0]); this.knoten[k.b].arme.push([id, 1]); return e;

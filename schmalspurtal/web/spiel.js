@@ -6,6 +6,8 @@ import { Welt } from './welt.js';
 import { Strecken } from './strecken.js';
 import { Gleise } from './gleise.js';
 import { Gleisbild } from './gleisbild.js';
+import { Strassen, Strassenbild } from './strassen.js';
+import { Verkehr } from './verkehr.js';
 import { U, verschieben } from './ursprung.js';
 import { Karte } from './karte.js';
 import { Himmel } from './himmel.js';
@@ -45,7 +47,7 @@ class Spiel {
     this.sicht = new THREE.Frustum(); this.blick = new Blick(); this.messung = { bilder: 0, zeit: 0, ruhe: 3 };
     this.kam = { x: 0, z: 0, y: 6, weit: 190, dreh: 0.6, neig: 0.42, art: 'frei', off: 0 }; this.minute = 9.5 * 60; this.zeit = 1; this.laeuft = false; this.blatt = null; this.start = null; this.meldungen = new Map(); this.schildKn = [];
     const s = this.gespeichert(), g = s?.grafik; this.stufe = STUFEN[g?.stufe] ? g.stufe : 'hoch'; this.zeigeFps = !!g?.fps; this.immerTag = !!g?.tag;
-    this.welt = new Welt(land, this.szene); this.strecken = new Strecken(land); this.gleise = new Gleise(land); this.gleise.tunnelPruefen(this.welt.erde); this.welt.gleise = this.gleise; this.gleisbild = this.welt.gleisbild = new Gleisbild(this.welt.gruppe, this.welt, this.gleise); this.bahnStarten(); this.karte = new Karte(this);
+    this.welt = new Welt(land, this.szene); this.strecken = new Strecken(land); this.gleise = new Gleise(land); this.gleise.tunnelPruefen(this.welt.erde); this.welt.gleise = this.gleise; this.strassen = this.welt.strassen = new Strassen(land, this.welt.erde); this.strassen.welt = this.welt; this.strassenbild = this.welt.strassenbild = new Strassenbild(this.welt.gruppe, this.welt, this.strassen); this.verkehr = new Verkehr(this.welt.gruppe, this.strassen, this.strassenbild); this.gleisbild = this.welt.gleisbild = new Gleisbild(this.welt.gruppe, this.welt, this.gleise); this.bahnStarten(); this.karte = new Karte(this);
     this.eingabe(); this.knoepfe(); this.breite = innerWidth; this.hoehe = innerHeight; addEventListener('resize', () => this.groesse()); this.grafik(this.stufe);
     // Titelbild: Elbe bei Rathen
     const t = this.halt('Kurort Rathen') ?? this.strecken.halte[0]; this.springen(t.x, t.z, 260); this.kam.neig = 0.34; this.kam.dreh = 2.2; this.kameraStellen(0); this.vollLaden();
@@ -75,7 +77,7 @@ class Spiel {
 
   // ---------- Bild ----------
   sichtNeu() { const k = this.auge; k.updateMatrixWorld(); this.sicht.setFromProjectionMatrix(this.mvp = (this.mvp ?? new THREE.Matrix4()).multiplyMatrices(k.projectionMatrix, k.matrixWorldInverse)); }
-  vollLaden() { this.kameraStellen(0); this.sichtNeu(); this.welt.vollLaden(this.auge, this.sicht); this.blick.nr++; this.welt.wasser.schmutz = true; this.blick.neu(this.auge); this.welt.wasser.aktuell(this.auge, this.blick, this.sicht, true); this.gleisbild.aktuell(this.auge, this.blick, 1e6); this.oberleitung.aktuell(this.auge, 1e6); }
+  vollLaden() { this.kameraStellen(0); this.sichtNeu(); this.welt.vollLaden(this.auge, this.sicht); this.blick.nr++; this.welt.wasser.schmutz = true; this.blick.neu(this.auge); this.welt.wasser.aktuell(this.auge, this.blick, this.sicht, true); this.gleisbild.aktuell(this.auge, this.blick, 1e6); this.strassenbild.aktuell(this.auge, 1e6); this.oberleitung.aktuell(this.auge, 1e6); }
   /** Setzt die Kamera an eine andere Stelle und lädt das Gelände dort vor. */
   springen(x, z, weit) { this.flugEnde(); Object.assign(this.kam, { x, z, weit, art: 'frei', y: this.welt.erde.grund(x, z) }); this.kameraStellen(0); this.sichtNeu(); this.welt.aktuell(this.auge, this.sicht, 450); }
   groesse() {
@@ -136,7 +138,7 @@ class Spiel {
     uni.zeit.value += dt; this.tageslauf.aktuell(dt, this.minute);
     const k = this.auge, W = this.welt, r = this.renderer; this.sichtNeu(); this.blick.neu(k);
     if (verschieben(k.position.x, k.position.z)) { W.verschieben(); this.oberleitung.verschieben(); this.blick.nr++; }
-    W.aktuell(k, this.sicht, this.flug || this.folgt ? 5 : 4); this.gleisbild.aktuell(k, this.blick); this.oberleitung.aktuell(k); W.haeuser.aktuell(this.blick); W.natur.aktuell(this.blick, this.kam, k); W.wasser.aktuell(k, this.blick, this.sicht); if (!this.pruefung) this.betriebZeichnen(dt);
+    W.aktuell(k, this.sicht, this.flug || this.folgt ? 5 : 4); this.gleisbild.aktuell(k, this.blick); this.strassenbild.aktuell(k); this.oberleitung.aktuell(k); W.haeuser.aktuell(this.blick, this.kam); W.natur.aktuell(this.blick, this.kam, k); W.wasser.aktuell(k, this.blick, this.sicht); if (!this.pruefung) this.betriebZeichnen(dt);
     // Schatten nicht in jedem Bild neu
     r.info.reset(); r.shadowMap.autoUpdate = false; this.bildNr = (this.bildNr ?? 0) + 1; if (this.pruefung || this.bildNr % STUFEN[this.stufe].takt === 0) r.shadowMap.needsUpdate = true;
     // Gezeichnet wird relativ zum wandernden Nullpunkt, gerechnet in echten Metern
@@ -252,7 +254,7 @@ class Spiel {
   zeigeMenue() { this.menueBlatt(); }
   menueBlatt() {
     this.zeigen('menue', this.kopfzeile('Menü', 'Das Spiel speichert von selbst') + `<h3>Grafik</h3><div class="wahl drei">${REIHE.map(n => `<button data-t="grafik" data-w="${n}" aria-pressed="${n === this.stufe}">${STUFEN[n].name}</button>`).join('')}</div><div class="reihe"><button data-t="fps" aria-pressed="${this.zeigeFps}">Bildrate einblenden</button><button data-t="tag" aria-pressed="${!!this.immerTag}">Immer Tag</button><button data-t="leistung">Leistungstest</button></div>
-      <h3>So geht es</h3><ol class="hilfe"><li><b>Umsehen:</b> Mit einem Finger schieben, mit zwei Fingern zoomen, drehen und kippen.</li><li><b>Strecke kaufen:</b> Auf der Karte einen Bahnhof antippen, dann „Strecke kaufen nach …“. Stillgelegte Gleise sind verrostet und zugewachsen, nach dem Kauf werden sie instand gesetzt.</li><li><b>Zug kaufen:</b> Unter „Züge“ einen Vorschlag nehmen oder Zugart, Bahnhöfe, Halte und Takt selbst wählen.</li><li><b>Oberleitung:</b> Elektrozüge ohne Akku brauchen Fahrdraht über der ganzen Strecke. Fehlt er, baust du ihn beim Zugkauf oder über einen angetippten Abschnitt. Akkuzüge fahren auch ohne Draht und laden unter Draht nach.</li><li><b>Fahren:</b> Züge fahren von selbst nach Fahrplan und lassen einander auf eingleisigen Strecken vorbei. Tippe einen Zug an und dann auf „Mitfahren“.</li><li><b>Güterzüge:</b> Sie fahren zwischen Güterbahnhöfen, auf der Karte orange markiert. Container- und Kesselwagenzüge brauchen Oberleitung und laden an beiden Enden.</li><li><b>Geld:</b> Fahrgäste zahlen nach Entfernung. Große Orte bringen mehr als kleine.</li><li><b>Zeitraffer:</b> Der Knopf oben rechts beschleunigt bis 240×. Ab 60× siehst du am meisten auf der Karte.</li><li><b>Gleisplan:</b> Zoome auf der Karte weit hinein, dann siehst du jedes einzelne Gleis.</li></ol>
+      <h3>So geht es</h3><ol class="hilfe"><li><b>Umsehen:</b> Mit einem Finger schieben, mit zwei Fingern zoomen, drehen und kippen.</li><li><b>Strecke kaufen:</b> Auf der Karte einen Bahnhof antippen, dann „Strecke kaufen nach …“. Stillgelegte Gleise sind verrostet und zugewachsen, nach dem Kauf werden sie instand gesetzt.</li><li><b>Zug kaufen:</b> Unter „Züge“ eine Gegend und einen Vorschlag nehmen oder Zugart, Bahnhöfe, Halte und Takt selbst wählen.</li><li><b>Oberleitung:</b> Elektrozüge ohne Akku brauchen Fahrdraht über der ganzen Strecke. Fehlt er, baust du ihn beim Zugkauf oder über einen angetippten Abschnitt. Akkuzüge fahren auch ohne Draht und laden unter Draht nach.</li><li><b>Fahren:</b> Züge fahren von selbst nach Fahrplan und lassen einander auf eingleisigen Strecken vorbei. Tippe einen Zug an und dann auf „Mitfahren“.</li><li><b>Güterzüge:</b> Sie fahren zwischen Güterbahnhöfen, auf der Karte orange markiert. Container- und Kesselwagenzüge brauchen Oberleitung und laden an beiden Enden.</li><li><b>Geld:</b> Fahrgäste zahlen nach Entfernung. Große Orte bringen mehr als kleine.</li><li><b>Zeitraffer:</b> Der Knopf oben rechts beschleunigt bis 240×. Ab 60× siehst du am meisten auf der Karte.</li><li><b>Straßen:</b> Alle öffentlichen Straßen und die Häuser stehen an ihrer echten Stelle. An Bahnübergängen schließen die Schranken, wenn ein Zug kommt.</li><li><b>Gleisplan:</b> Zoome auf der Karte weit hinein, dann siehst du jedes einzelne Gleis.</li></ol>
       <h3>Maßstab</h3><p class="hin">Alles ist im Maßstab 1:1. Fahrzeiten sind so lang wie in echt, dafür gibt es den Zeitraffer.</p>
       <h3>Kartendaten</h3><p class="hin">© OpenStreetMap-Mitwirkende, Lizenz ODbL 1.0 (openstreetmap.org/copyright), Stand ${sauber(String(this.land.stand).slice(0, 10).split('-').reverse().join('.'))}. Höhen: Copernicus DEM GLO-30, © DLR e.V. 2010-2014 und © Airbus Defence and Space GmbH 2014-2018, bereitgestellt im Rahmen von COPERNICUS durch die Europäische Union und die ESA. </p>
       <div class="reihe"><button data-t="titel">Zum Titelbild</button></div>`);

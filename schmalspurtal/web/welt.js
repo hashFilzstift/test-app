@@ -22,7 +22,7 @@ export class Welt {
   constructor(land, szene) {
     this.land = land; this.erde = new Erde(land);
     this.gruppe = new THREE.Group(); szene.add(this.gruppe);
-    this.felder = new Map(); this.kacheln = new Map(); this.vorrat = []; this.auftraege = new Map(); this.bildNr = 0; this.sichtweite = 4200; this.gleise = null; this.gleisbild = null;
+    this.felder = new Map(); this.kacheln = new Map(); this.vorrat = []; this.auftraege = new Map(); this.bildNr = 0; this.sichtweite = 4200; this.gleise = null; this.gleisbild = null; this.strassen = null;
     this.c = new THREE.Color(); this.d = new THREE.Color();
     this.wasser = new Wasser(this.gruppe, this);
     this.natur = new Natur(this.gruppe, this);
@@ -33,18 +33,18 @@ export class Welt {
   /** Genaue Höhen eines Felds von 100 x 100, mit Rand; entsteht beim ersten Zugriff. */
   feld(i, j) {
     const k = schluessel(0, i, j); let f = this.felder.get(k);
-    if (!f) { f = { i, j, basis: new Float32Array(M * M), hoehen: new Float32Array(M * M), naehe: new Float32Array(M * M) }; this.grundFeld(f); this.gleisFeld(f); this.felder.set(k, f); }
+    if (!f) { f = { i, j, basis: new Float32Array(M * M), hoehen: new Float32Array(M * M), naehe: new Float32Array(M * M), weg: new Float32Array(M * M) }; this.grundFeld(f); this.gleisFeld(f); this.felder.set(k, f); }
     f.alt = this.bildNr;
     return f;
   }
   grundFeld(f) { for (let b = 0, k = 0; b < M; b++) for (let a = 0; a < M; a++, k++) f.basis[k] = this.erde.grund((f.i * KANTE + a - 1) * ZELLE, (f.j * KANTE + b - 1) * ZELLE); }
-  gleisFeld(f) { this.anGleise(f.basis, f.hoehen, f.naehe, f.i * FELD - ZELLE, f.j * FELD - ZELLE, ZELLE); }
+  gleisFeld(f) { this.anGleise(f.basis, f.hoehen, f.naehe, f.i * FELD - ZELLE, f.j * FELD - ZELLE, ZELLE); this.anStrassen(f.hoehen, f.naehe, f.weg, f.i * FELD - ZELLE, f.j * FELD - ZELLE, ZELLE); }
   /** Passt Höhen an Gleise an: Dämme und Einschnitte mit Böschung; auf Brücken und in Tunneln bleibt der Boden, wie er ist, außer eine Brücke läge im Boden. */
   anGleise(basis, aus, naehe, x0, z0, s) {
     naehe.fill(99); aus.set(basis); const G = this.gleise; if (!G) return;
     const R = Math.max(26, s * 1.7), innen = Math.max(3.4, s * 0.75), x1 = x0 + s * (M - 1), z1 = z0 + s * (M - 1), sink = s > ZELLE ? 0.75 + s * 0.05 : 0.66, schritt = Math.max(24, s * 3), r = Math.min(R, 26 + s) / s; let ziel = null;
     for (const i of G.im(x0 - R, z0 - R, x1 + R, z1 + R)) {
-      const e = G.kanten[G.wem[i]]; if (e.tunnel || s > 20 && e.kl > 1) continue; const ax = G.X[i], az = G.Z[i]; if (e.bruecke && this.erde.grund((ax + G.X[i + 1]) / 2, (az + G.Z[i + 1]) / 2) < (G.Y[i] + G.Y[i + 1]) / 2 - 1.1) continue; const dx = G.X[i + 1] - ax, dz = G.Z[i + 1] - az, l = Math.hypot(dx, dz), n = Math.max(1, Math.ceil(l / schritt)), ay = G.Y[i], dy = G.Y[i + 1] - ay; ziel ??= new Float32Array(M * M);
+      const e = G.kanten[G.wem[i]]; if (e.tunnel || s > 20 && e.kl > 1) continue; if (e.bruecke && this.strassen?.unten((G.X[i] + G.X[i + 1]) / 2, (G.Z[i] + G.Z[i + 1]) / 2, 10 + Math.hypot(G.X[i + 1] - G.X[i], G.Z[i + 1] - G.Z[i]) / 2) !== null && this.strassen) continue; const ax = G.X[i], az = G.Z[i]; if (e.bruecke && this.erde.grund((ax + G.X[i + 1]) / 2, (az + G.Z[i + 1]) / 2) < (G.Y[i] + G.Y[i + 1]) / 2 - 1.1) continue; const dx = G.X[i + 1] - ax, dz = G.Z[i + 1] - az, l = Math.hypot(dx, dz), n = Math.max(1, Math.ceil(l / schritt)), ay = G.Y[i], dy = G.Y[i + 1] - ay; ziel ??= new Float32Array(M * M);
       for (let q = 0; q < n; q++) { // Abstand zu Teilstrecken statt zu Punkten, sonst wird der Schotterrand wellig
         const ta = q / n, tb = (q + 1) / n, px = ax + dx * ta, pz = az + dz * ta, ex = dx / n, ez = dz / n, ee = ex * ex + ez * ez || 1, fx = (px - x0) / s, fz = (pz - z0) / s, gx = fx + ex / s, gz = fz + ez / s;
         const a0 = Math.max(0, Math.ceil(Math.min(fx, gx) - r)), a1 = Math.min(M - 1, Math.floor(Math.max(fx, gx) + r)), b0 = Math.max(0, Math.ceil(Math.min(fz, gz) - r)), b1 = Math.min(M - 1, Math.floor(Math.max(fz, gz) + r));
@@ -53,6 +53,20 @@ export class Welt {
     }
     if (!ziel) return;
     for (let k = 0; k < aus.length; k++) { const d = naehe[k]; if (d > R) continue; const h = basis[k], z = ziel[k], b = innen + Math.max(2.5, s * 0.8, Math.abs(h - z) * 1.7); if (d < b) aus[k] = misch(z, h, weich(innen, b, d)); }
+  }
+  /** Legt das Gelände flach unter die Straßen; am Gleis behält der Bahndamm Vorrang. weg bekommt den Abstand zum Straßenrand. */
+  anStrassen(aus, naehe, weg, x0, z0, s) {
+    weg.fill(99); const S = this.strassen; if (!S || s > 12) return; const R = 14 + s, x1 = x0 + s * (M - 1), z1 = z0 + s * (M - 1), sink = 0.1 + s * 0.035, schritt = Math.max(16, s * 3), vor = s * 0.75 + 0.5, r = (R + 7) / s; let ziel = null;
+    for (const i of S.im(x0 - R - 7, z0 - R - 7, x1 + R + 7, z1 + R + 7)) {
+      const w = S.wem[i]; if (S.tunnel(w)) continue; const ax = S.X[i], az = S.Z[i], dx = S.X[i + 1] - ax, dz = S.Z[i + 1] - az, l = Math.hypot(dx, dz); if (Math.max(ax, ax + dx) < x0 - R - 7 || Math.min(ax, ax + dx) > x1 + R + 7 || Math.max(az, az + dz) < z0 - R - 7 || Math.min(az, az + dz) > z1 + R + 7) continue; const auf = S.bruecke(w), n = Math.max(1, Math.ceil(l / schritt)), hb = S.hb[w]; ziel ??= new Float32Array(M * M); let ya = S.hoehe(i);
+      for (let q = 0; q < n; q++) {
+        const ta = q / n, tb = (q + 1) / n, px = ax + dx * ta, pz = az + dz * ta, ex = dx / n, ez = dz / n, ee = ex * ex + ez * ez || 1, yb = S.auf(i, tb, ax + dx * tb, az + dz * tb), y0 = ya; ya = yb; if (auf && this.erde.grund(px + ex / 2, pz + ez / 2) < (y0 + yb) / 2 - 1.2) continue; const fx = (px - x0) / s, fz = (pz - z0) / s, gx = fx + ex / s, gz = fz + ez / s;
+        const a0 = Math.max(0, Math.ceil(Math.min(fx, gx) - r)), a1 = Math.min(M - 1, Math.floor(Math.max(fx, gx) + r)), b0 = Math.max(0, Math.ceil(Math.min(fz, gz) - r)), b1 = Math.min(M - 1, Math.floor(Math.max(fz, gz) + r));
+        for (let b = b0; b <= b1; b++) for (let a = a0; a <= a1; a++) { const k = b * M + a, wx = x0 + a * s - px, wz = z0 + b * s - pz, t = klemme((wx * ex + wz * ez) / ee, 0, 1), d = Math.sqrt((wx - ex * t) ** 2 + (wz - ez * t) ** 2) - hb; if (d < weg[k]) { weg[k] = d; ziel[k] = y0 + (yb - y0) * t - sink; } }
+      }
+    }
+    if (!ziel) return;
+    for (let k = 0; k < aus.length; k++) { const d = weg[k]; if (d > R) continue; const h = aus[k], z = ziel[k], innen = vor + 1.6, b = innen + Math.max(1.5, s * 0.8, Math.abs(h - z) * 1.5); if (d < b) aus[k] = misch(h, misch(z, h, weich(innen, b, d)), weich(2.4, 5, naehe[k])); }
   }
   hoehe(x, z, natur = false) {
     const fx = x / ZELLE, fz = z / ZELLE, i = Math.floor(fx), j = Math.floor(fz), a = Math.floor(i / KANTE), b = Math.floor(j / KANTE), f = this.feld(a, b), h = natur ? f.basis : f.hoehen;
@@ -94,13 +108,13 @@ export class Welt {
   }
   stellen(t) { t.netz.matrix.makeTranslation(t.x0 - U.x, 0, t.z0 - U.z); t.netz.updateMatrixWorld(true); }
   /** Der Nullpunkt der Darstellung ist gewandert. */
-  verschieben() { for (const t of this.kacheln.values()) this.stellen(t); this.natur.ort.x = this.natur.grasOrt.x = 1e9; this.haeuser.nr = -1; this.wasser.verschieben(); this.gleisbild?.verschieben(); }
+  verschieben() { for (const t of this.kacheln.values()) this.stellen(t); this.natur.ort.x = this.natur.grasOrt.x = 1e9; this.haeuser.nr = -1; this.wasser.verschieben(); this.gleisbild?.verschieben(); this.strassenbild?.verschieben(); }
   fuellen(t) {
     const s = ZELLE * 2 ** t.l, x0 = t.x0 - s, z0 = t.z0 - s; let H, NA;
-    if (t.l === 0) { const f = this.feld(t.i, t.j); H = f.hoehen; NA = f.naehe; } else {
+    let WE; if (t.l === 0) { const f = this.feld(t.i, t.j); H = f.hoehen; NA = f.naehe; WE = f.weg; } else { WE = this.we ??= new Float32Array(M * M);
       const B = this.b ??= new Float32Array(M * M); H = this.h ??= new Float32Array(M * M); NA = this.n ??= new Float32Array(M * M);
       for (let b = 0, k = 0; b < M; b++) for (let a = 0; a < M; a++, k++) B[k] = this.erde.grund(x0 + a * s, z0 + b * s);
-      this.anGleise(B, H, NA, x0, z0, s);
+      this.anGleise(B, H, NA, x0, z0, s); this.anStrassen(H, NA, WE, x0, z0, s);
     }
     const A = t.netz.geometry.attributes, P = A.position.array, Q = A.normal.array, C = A.color.array, G = A.gewicht.array; let lo = 1e9, hi = -1e9;
     for (let b = 0, k = 0; b < M; b++) for (let a = 0; a < M; a++, k++) {
@@ -110,13 +124,13 @@ export class Welt {
       const sx = H[q + 1] - H[q - 1], sz = H[q + M] - H[q - M], l = 1 / Math.sqrt(sx * sx + 4 * s * s + sz * sz);
       Q[k * 3] = -sx * l; Q[k * 3 + 1] = 2 * s * l; Q[k * 3 + 2] = -sz * l;
       if (h < lo) lo = h; if (h > hi) hi = h;
-      this.faerben(C, G, k, x, z, h, Math.sqrt(sx * sx + sz * sz) / (2 * s), NA[q], t.l);
+      this.faerben(C, G, k, x, z, h, Math.sqrt(sx * sx + sz * sz) / (2 * s), NA[q], t.l, WE[q]);
     }
     for (const n of ['position', 'normal', 'color', 'gewicht']) A[n].needsUpdate = true;
     t.alt = false;
     const k = t.netz.geometry.boundingSphere; k.center.set(t.g / 2, (lo + hi) / 2, t.g / 2); k.radius = Math.hypot(t.g * 0.7072, (hi - lo) / 2 + 2);
   }
-  faerben(C, G, k, x, z, h, steil, n, stufe) {
+  faerben(C, G, k, x, z, h, steil, n, stufe, strasse = 99) {
     const c = this.c, d = this.d, E = this.erde, r = E.rausch(x / 26 + 7, z / 26 + 3), f = E.rausch(x / 7, z / 7), was = E.decke(x, z), hoch = weich(420, 800, h), ufer = E.trocken(x, z);
     c.setRGB(...(r > 0.66 ? TON.trocken : TON.wiese)); c.lerp(d.setRGB(...TON.hell), weich(0.35, 0.66, r) * 0.8).lerp(d.setRGB(...TON.satt), f * 0.4);
     let erde = 0, sand = weich(2.2, 0.2, ufer) * 0.8, schotter = 0;
@@ -133,7 +147,7 @@ export class Welt {
     if (ufer < 6) c.lerp(d.setRGB(...TON.feucht), weich(6, 0, ufer) * 0.6);
     if (ufer < 0 && stufe > 1) c.lerp(d.setRGB(...TON.wasser), weich(0, -1.5, ufer)); // weit weg liegt das Wasser manchmal knapp unter der groben Kachel
     C[k * 3] = c.r; C[k * 3 + 1] = c.g; C[k * 3 + 2] = c.b;
-    G[k * 4] = Math.max(weich(9, 3.5, n) * 0.45, weich(1.6, 0.2, ufer) * 0.5, erde); G[k * 4 + 1] = weich(0.62, 1.0, steil); G[k * 4 + 2] = sand; G[k * 4 + 3] = Math.max(weich(7.6, 2.2, n) * 0.92, schotter);
+    G[k * 4] = Math.max(weich(9, 3.5, n) * 0.45, weich(1.6, 0.2, ufer) * 0.5, erde, weich(3.2, 0.6, strasse) * 0.55); G[k * 4 + 1] = weich(0.62, 1.0, steil); G[k * 4 + 2] = sand; G[k * 4 + 3] = Math.max(weich(7.6, 2.2, n) * 0.92, schotter);
   }
 
   /** Wählt die Kacheln für die Kamera aus und lädt höchstens `budget` Millisekunden lang nach. */
@@ -182,7 +196,7 @@ export class Welt {
   naeheBei(x, z) { const k = this.stelle(x, z); return this.sf.naehe[k]; }
   bewachsen(x, z) {
     const k = this.stelle(x, z), f = this.sf;
-    if (f.naehe[k] < 3.4 || Math.hypot(f.hoehen[k + 1] - f.hoehen[k - 1], f.hoehen[k + M] - f.hoehen[k - M]) > 2 * ZELLE * 0.6 || this.erde.trocken(x, z) < 1.5) return false;
+    if (f.naehe[k] < 3.4 || f.weg[k] < 1.6 || Math.hypot(f.hoehen[k + 1] - f.hoehen[k - 1], f.hoehen[k + M] - f.hoehen[k - M]) > 2 * ZELLE * 0.6 || this.erde.trocken(x, z) < 1.5) return false;
     const d = this.erde.decke(x, z); return d !== DECKE.werk && d !== DECKE.gleisfeld && d !== DECKE.tagebau;
   }
   wiese(x, z) { return this.erde.rausch(x / 14 + 31, z / 14) > 0.5; }

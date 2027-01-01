@@ -14,6 +14,8 @@ export class Gleise {
       let l = 0; for (let q = von + 1; q < X.length; q++) l += Math.hypot(X[q] - X[q - 1], Z[q] - Z[q - 1]);
       K[i] = { id: i, a, b, spur: spur / 1000, kl, draht: !!(f & 1), bruecke: !!(f & 2), tunnel: !!(f & 4), v, vor, t0, t1, von, bis: X.length - 1, laenge: l }; A.arme.push([i, 0]); B.arme.push([i, 1]);
     }
+    // Nachgetragene kurze Stücke zwischen zwei vorhandenen Knoten
+    for (const [a, b, spur, kl, f, v] of land.netz.zusatz?.gleise ?? []) { const A = this.knoten[a], B = this.knoten[b], von = X.length, i = K.length; X.push(A.x, B.x); Z.push(A.z, B.z); Y.push(A.y, B.y); K.push({ id: i, a, b, spur: spur / 1000, kl, draht: !!(f & 1), bruecke: !!(f & 2), tunnel: !!(f & 4), v, vor: 0, t0: 9999, t1: 9999, von, bis: von + 1, laenge: Math.hypot(A.x - B.x, A.z - B.z) }); A.arme.push([i, 0]); B.arme.push([i, 1]); A.ende = B.ende = 0; }
     this.X = Float64Array.from(X); this.Z = Float64Array.from(Z); this.Y = Float32Array.from(Y); this.wem = new Int32Array(X.length); for (const e of K) this.wem.fill(e.id, e.von, e.bis + 1);
     // Gleisstücke nach Kacheln, damit immer nur Nahes geprüft wird
     this.zellen = new Map(); for (const e of K) for (let i = e.von; i < e.bis; i++) { const i0 = Math.floor(Math.min(X[i], X[i + 1]) / ZELLE), i1 = Math.floor(Math.max(X[i], X[i + 1]) / ZELLE), j0 = Math.floor(Math.min(Z[i], Z[i + 1]) / ZELLE), j1 = Math.floor(Math.max(Z[i], Z[i + 1]) / ZELLE); for (let p = i0; p <= i1; p++) for (let q = j0; q <= j1; q++) { const k = key(p, q); let l = this.zellen.get(k); if (!l) this.zellen.set(k, l = []); l.push(i); } }

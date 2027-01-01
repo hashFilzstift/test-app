@@ -81,7 +81,9 @@ export class Bahn {
     const G = this.G, D = this.draht = new Uint8Array(G.kanten.length), gut = e => e.spur > 1.3 && e.kl !== 3 && e.kl !== 4 && e.kl !== 6; for (const e of G.kanten) if (e.draht && e.spur > 1.3) D[e.id] = 1;
     for (const q of this.strom) { if (!q.fertig) continue; const I = new Set(q.ids ??= this.S.weg(q.a, q.b)?.weg.map(([k]) => k) ?? []); for (const e of G.kanten) if (gut(e) && (I.has(this.zuK[e.id]) || this.zuH[e.id] === q.a.id || this.zuH[e.id] === q.b.id)) D[e.id] = 1; for (const e of q.wege ??= this.wege(q.a, q.b, false)) if (gut(G.kanten[e])) D[e] = 1; }
     // Lücken von einem Gleisstück schließen
-    for (const e of G.kanten) if (!D[e.id] && gut(e) && e.laenge < 500 && this.weiter(e.id * 2 + 1).some(k => D[k >> 1]) && this.weiter(e.id * 2).some(k => D[k >> 1])) D[e.id] = 2; for (let i = 0; i < D.length; i++) if (D[i]) D[i] = 1;
+    for (const e of G.kanten) if (!D[e.id] && gut(e) && e.laenge < 500 && this.weiter(e.id * 2 + 1).some(k => D[k >> 1]) && this.weiter(e.id * 2).some(k => D[k >> 1])) D[e.id] = 2;
+    for (const e of G.kanten) if (!D[e.id] && gut(e) && e.laenge < 300) for (const r of [0, 1]) { const vor = this.weiter(e.id * 2 + 1 - r), nach = this.weiter(e.id * 2 + r); if (!nach.some(k => D[k >> 1])) continue; for (const k of vor) { const f = G.kanten[k >> 1]; if (!D[f.id] && gut(f) && f.laenge < 300 && this.weiter(k).some(q => D[q >> 1])) D[e.id] = D[f.id] = 2; } } // auch zwei kurze Stücke hintereinander
+    for (let i = 0; i < D.length; i++) if (D[i]) D[i] = 1;
     const E = this.anStrom = new Uint8Array(this.an); for (let i = 0; i < E.length; i++) if (!D[i]) E[i] = 0;
   }
   /** Hat dieser Streckenabschnitt Oberleitung? */
