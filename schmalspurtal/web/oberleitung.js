@@ -8,7 +8,7 @@ import { U } from './ursprung.js';
 const G = 400, FELD = 62, key = (i, j) => (i + 5000) * 16384 + j + 5000;
 /** Abstand Tragseil zu Fahrdraht: 1,5 m am Mast, 0,55 m in Feldmitte. */
 const hang = (s, L) => { const n = Math.max(1, Math.round(L / FELD)), c = L / n, w = Math.abs((s / c) % 1 - 0.5) * 2; return L < 24 ? 0.55 : 0.55 + 0.95 * (1 - w) ** 2; };
-const drahtStoff = new THREE.ShaderMaterial({
+export const drahtStoff = new THREE.ShaderMaterial({
   transparent: true, depthWrite: false, uniforms: { ...uni, schirm: { value: new THREE.Vector2(1, 1) } },
   vertexShader: `attribute vec3 ende; attribute vec2 art; uniform vec2 schirm; varying float vA; varying vec3 vWelt;
 void main() { vec4 w = modelMatrix * vec4(position, 1.0), z = modelMatrix * vec4(ende, 1.0), a = projectionMatrix * viewMatrix * w, b = projectionMatrix * viewMatrix * z; vec2 p = a.xy / max(a.w, 0.05), q = b.xy / max(b.w, 0.05), r = (q - p) * schirm; float l = length(r); r = l > 1e-5 ? r / l : vec2(1.0, 0.0);
@@ -20,7 +20,7 @@ void main() { if (vA < 0.01) discard; vec3 c = vec3(0.022, 0.021, 0.02) * mix(0.
 }`,
 });
 /** Vierkantrohr von A nach B. */
-function stab(f, A, B, r, c) {
+export function stab(f, A, B, r, c) {
   const d = [B[0] - A[0], B[1] - A[1], B[2] - A[2]], l = Math.hypot(...d) || 1, t = d.map(v => v / l), h = Math.hypot(t[0], t[2]), u = h > 0.05 ? [-t[2] / h, 0, t[0] / h] : [1, 0, 0], v = [t[1] * u[2] - t[2] * u[1], t[2] * u[0] - t[0] * u[2], t[0] * u[1] - t[1] * u[0]], p = (P, a, b) => [P[0] + (u[0] * a + v[0] * b) * r, P[1] + (u[1] * a + v[1] * b) * r, P[2] + (u[2] * a + v[2] * b) * r], E = [[1, 1], [-1, 1], [-1, -1], [1, -1]];
   for (let i = 0; i < 4; i++) { const [a, b] = E[i], [q, w] = E[(i + 1) % 4]; f.viereck(p(A, a, b), p(A, q, w), p(B, q, w), p(B, a, b), c); }
 }

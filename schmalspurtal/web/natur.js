@@ -187,13 +187,13 @@ export class Natur {
       const a = f.i * n + i, b = f.j * n + j, p = E.wurf(a, b, 20), x = f.i * 100 + (i + 0.1 + E.wurf(a, b, 21) * 0.8) * T, z = f.j * 100 + (j + 0.1 + E.wurf(a, b, 22) * 0.8) * T, was = E.decke(x, z);
       const g = 0.6 + E.wurf(a, b, 23) * 0.8, d = E.wurf(a, b, 24) * 6, dicht = was === DECKE.wald ? 0.52 : was === DECKE.ort ? 0.1 : was === DECKE.heide ? 0.06 : was === DECKE.gruen ? 0.05 : was === DECKE.feld ? 0.012 : was === DECKE.werk ? 0.02 : 0.004;
       if (p < dicht) {
-        if (E.trocken(x, z) < 2.5 || W.haeuser.steht(f, x, z, 4) || W.gleise?.nah(x, z, 5.5) || W.strassen?.nah(x, z, 2.2)) continue;
+        if (E.trocken(x, z) < 2.5 || W.haeuser.steht(f, x, z, 4) || W.gleise?.nah(x, z, 5.5) || W.strassen?.nah(x, z, 2.2) || W.tram?.nah(x, z, 3.2)) continue;
         // Erzgebirge und Elbsandstein: Fichten; Lausitz und Dübener Heide: Kiefern auf Sand; sonst Laubwald
         if (W.gleisbild?.bebaut(x, z, 4)) continue;
         const h = E.raster(x, z), berg = weich(310, 525, h), sand = weich(220, 150, h) * weich(-95000, -35000, x) * 0.75, q = E.wurf(a, b, 25), m = E.rausch(x / 60, z / 60 + 70), nadel = was === DECKE.wald && m > 0.62 - berg * 0.55 - sand * 0.45;
         l[nadel ? (q < sand * 0.9 ? 'kiefer' : q < 0.55 ? 'fichte' : 'fichte2') : q < 0.68 ? 'buche' : 'birke'].push(x, z, (0.72 + g * 0.42) * (was === DECKE.ort ? 0.72 : 1), d);
-      } else if (p > 0.955 && was !== DECKE.werk && was !== DECKE.gleisfeld && was !== DECKE.tagebau && E.rausch(x / 30 + 12, z / 30 + 44) > 0.42 && E.trocken(x, z) > 1 && !W.haeuser.steht(f, x, z, 3) && !W.gleise?.nah(x, z, 4) && !W.strassen?.nah(x, z, 1.8)) l.busch.push(x, z, g, d);
-      else if (p > 0.95 && p < (was === DECKE.wald && E.raster(x, z) > 200 ? 0.965 : 0.952) && !W.haeuser.steht(f, x, z, 3) && !W.gleise?.nah(x, z, 3.5) && !W.strassen?.nah(x, z, 1.2)) l.stein.push(x, z, g * (0.5 + E.wurf(a, b, 26) * 1.3), d);
+      } else if (p > 0.955 && was !== DECKE.werk && was !== DECKE.gleisfeld && was !== DECKE.tagebau && E.rausch(x / 30 + 12, z / 30 + 44) > 0.42 && E.trocken(x, z) > 1 && !W.haeuser.steht(f, x, z, 3) && !W.tram?.nah(x, z, 3) && !W.gleise?.nah(x, z, 4) && !W.strassen?.nah(x, z, 1.8)) l.busch.push(x, z, g, d);
+      else if (p > 0.95 && p < (was === DECKE.wald && E.raster(x, z) > 200 ? 0.965 : 0.952) && !W.haeuser.steht(f, x, z, 3) && !W.gleise?.nah(x, z, 3.5) && !W.strassen?.nah(x, z, 1.2) && !W.tram?.nah(x, z, 2.2)) l.stein.push(x, z, g * (0.5 + E.wurf(a, b, 26) * 1.3), d);
     }
     f.pflanzen = {};
     for (const a of ALLE) { const L = l[a], k = L.length / 4; if (k) f.pflanzen[a] = { L: new Float32Array(L), M: new Float32Array(k * 16), n: k }; }

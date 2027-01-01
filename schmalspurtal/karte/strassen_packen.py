@@ -172,6 +172,7 @@ E = 5; qx = np.round(VX * E).astype(np.int64); qz = np.round(-VY * E).astype(np.
 for k, q, p, i in R: kopf += [k[0] | k[1] << 3 | k[3] << 4 | k[4] << 5 | (1 if k[6] else 0) << 6 | k[8] << 7, min(9, k[5]), q, len(p)]
 al = np.concatenate([r[2] for r in R]); dx = np.diff(qx[al], prepend=0); dz = np.diff(qz[al], prepend=0); hh = np.round(ab[al] * 10).astype(np.int64) * 2; hh = np.where(hh >= 0, hh, hh) + np.where(grad[al] > 2, 1, 0)
 T = [strom(kopf), strom(dx), strom(dz), strom(hh)]; roh = np.array([len(t) for t in T], np.int32).tobytes() + b''.join(T); open(f'{ZIEL}/strassen.bin', 'wb').write(pack(roh))
+pickle.dump([(k[0], k[1], k[3], k[4], k[5], 1 if k[6] else 0, np.column_stack([VX[q], VY[q], ab[q]])) for k, _, q, _ in R], open(f'{ROH}/aus/strassen.pkl', 'wb'))  # für strassenbahn_packen.py
 # ---------- Bahnübergänge: benachbarte Gleise zusammenfassen ----------
 GR = []; nachher = {r[3]: j for j, r in enumerate(R)}
 for s, st, x, y, h, echt, schranke, g in sorted(BUE, key=lambda b: (b[0], b[1])):

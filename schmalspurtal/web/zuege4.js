@@ -121,12 +121,13 @@ export function desiro(erste, art = 0) {
 export const desiroZiel = t => DBUG.anzeige(t, 1.58, 1.79, 0.5, '#d7dc3c', 0.03);
 
 // ---------- Ellok der TRAXX-Familie: 146 im Nahverkehr, 185 im Güterverkehr ----------
-const LOK = [{ haut: '#b3151c', stirn: '#b3151c', band: '#d5d6d2', nr: '146 017', dach: '#8b9195', unten: '#3b4145', seite: '#b3151c' }, { haut: '#b3b6b1', rahmen: '#8fb81a', stirn: '#b8bbb6', band: null, nr: '185 532', dach: '#9a9d9b', unten: '#454b4f', seite: '#b3b6b1' }];
+const LOK = [{ haut: '#b3151c', stirn: '#b3151c', band: '#d5d6d2', nr: '146 017', dach: '#8b9195', unten: '#3b4145', seite: '#b3151c' }, { haut: '#b3b6b1', rahmen: '#8fb81a', stirn: '#b8bbb6', band: null, nr: '185 532', dach: '#9a9d9b', unten: '#454b4f', seite: '#b3b6b1' }, { haut: '#dcdedc', stirn: '#dcdedc', band: '#c8242b', streif: '#c8242b', nr: '146 571', dach: '#b4b8b8', unten: '#454b4f', seite: '#dcdedc' }];
 export function traxx(art) {
   const F = LOK[art], f = new Form(), n = -8.93, B = 1.475, x0 = n + 1.15, Q = [[B, 1.0], [B, 3.0], [1.33, 3.5], [1.02, 3.78]]; f.mit('lack'); laengs(f, ring(Q), x0, -x0, F.haut);
   // Farbiger Rahmen um den Führerstand, hinten schräg begrenzt
   if (F.rahmen) for (const e of [-1, 1]) for (const s of [-1, 1]) { const X = v => e * v, q = P => f.mit('lack').viereck(...(s * e > 0 ? P : [P[1], P[0], P[3], P[2]]), F.rahmen), a = x0 - 0.02, z = B + 0.004; q([[X(a), 1.16, s * z], [X(n + 1.42), 1.16, s * z], [X(n + 2.55), 3.0, s * z], [X(a), 3.0, s * z]]); q([[X(a), 3.0, s * z], [X(n + 2.55), 3.0, s * z], [X(n + 3.1), 3.505, s * 1.337], [X(a), 3.505, s * 1.337]]); q([[X(a), 3.505, s * 1.337], [X(n + 3.1), 3.505, s * 1.337], [X(n + 3.5), 3.79, s * 1.02], [X(a), 3.79, s * 1.02]]); }
   for (const s of [-1, 1]) f.mit('lack').box(0, 0.92, s * (B - 0.01), 17.0, 0.26, 0.05, F.unten);
+  if (F.streif) for (const s of [-1, 1]) f.mit('lack').box(0, 1.66, s * (B + 0.003), -x0 * 2, 0.24, 0.012, F.streif);
   // Dachschräge mit Lüftergittern
   for (const s of [-1, 1]) for (let i = 0; i < 7; i++) { if (F.rahmen && i > 1 && i < 5 && i !== 3) continue; const x = -4.8 + i * 1.6, P = (y, d) => [0, y, s * (y < 3.5 ? B - (y - 3) / 0.5 * 0.145 : 1.33 - (y - 3.5) / 0.28 * 0.31) + s * d]; const q = (a, y) => { const p = P(y, 0.012); return [a, p[1] + 0.004, p[2]]; }; f.mit('guss').viereck(...spiegeln(s, [q(x - 0.74, 3.05), q(x + 0.74, 3.05), q(x + 0.74, 3.5), q(x - 0.74, 3.5)]), i % 3 ? '#4d5357' : '#5c6367'); if (Form.fein) for (let k = 1; k < 6; k++) { const y = 3.05 + k * 0.075, p = P(y, 0.022); f.box(x, p[1] - 0.012, p[2], 1.44, 0.02, 0.03, '#33383b'); } }
   const kopf = new Form(), R = [[n + 0.03, 0.98, 1.1, B, 0.9], [n, 1.35, 1.12, B, 0.92], [n + 0.05, 2.1, 1.13, B, 0.94], [n + 0.36, 3.12, 1.08, B - 0.02, 0.8], [n + 0.52, 3.42, 1.0, 1.36, 0.66], [n + 0.75, 3.62, 0.9, 1.22, 0.5], [n + 1.05, 3.76, 0.8, 1.04, 0.12]];

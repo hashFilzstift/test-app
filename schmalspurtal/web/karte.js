@@ -60,6 +60,12 @@ export class Karte {
     const F = ['#f0a04b', '#f4bd62', '#f7d774', '#fbeeb0', '#ffffff', '#ffffff'], R = ['#c26a1c', '#c98a2c', '#c9a437', '#b9a86a', '#b4aea4', '#c4beb4'], B = [11, 8, 7.5, 7, 6, 5].map((b, k) => Math.max(b * m, [m < 0.0042 ? 1.1 : 2, 1.9, 1.5, 1.2, 1.1, 0.9][k])); g.globalAlpha = m < 0.0042 ? 0.6 : m < 0.03 ? 0.7 : 0.9;
     for (let k = Math.min(5, kl); k >= 0; k--) { if (B[k] > 1.4) { g.strokeStyle = R[k]; g.lineWidth = B[k] + 1.3; g.stroke(P[k]); } } for (let k = Math.min(5, kl); k >= 0; k--) { g.strokeStyle = B[k] > 1.4 ? F[k] : R[k]; g.lineWidth = B[k]; g.stroke(P[k]); } g.globalAlpha = 1;
   }
+  /** Straßenbahngleise, aus der Nähe auch Haltestellen und fahrende Bahnen mit Liniennummer. */
+  trams(x0, z0, x1, z1) {
+    const g = this.g, m = this.m, T = this.sp.tram; g.setLineDash([]); g.lineJoin = g.lineCap = 'round'; g.strokeStyle = '#a8327d'; g.globalAlpha = m < 0.03 ? 0.65 : 0.9; g.lineWidth = klemme(m * 9, 0.9, 2.4); g.beginPath(); for (const e of T.gleise) { if (e.bahn || e.tunnel || Math.max(e.X[0], e.X[e.n - 1]) < x0 - 900 || Math.min(e.X[0], e.X[e.n - 1]) > x1 + 900 || Math.max(e.Z[0], e.Z[e.n - 1]) < z0 - 900 || Math.min(e.Z[0], e.Z[e.n - 1]) > z1 + 900) continue; for (let i = 0; i < e.n; i++) { const x = (e.X[i] - this.x) * m + this.hb, y = (e.Z[i] - this.z) * m + this.hh; i ? g.lineTo(x, y) : g.moveTo(x, y); } } g.stroke(); g.globalAlpha = 1;
+    if (m > 0.06) { g.fillStyle = '#fff'; g.lineWidth = 1.4; for (const h of T.halte) { if (h.x < x0 || h.x > x1 || h.z < z0 || h.z > z1) continue; const [x, y] = this.bild(h.x, h.z); g.beginPath(); g.arc(x, y, 2.6, 0, 7); g.fill(); g.stroke(); } }
+    if (m > 0.03) { g.font = `bold 10px ${SCHRIFT}`; g.textAlign = 'center'; g.textBaseline = 'middle'; for (const w of this.sp.trambild.nahe) { const [x, y] = this.bild(w.x, w.z); if (x < -10 || y < -10 || x > innerWidth + 10 || y > innerHeight + 10) continue; const b = g.measureText(w.l.ref).width / 2 + 4; g.fillStyle = '#a8327d'; g.beginPath(); g.roundRect(x - b, y - 7, b * 2, 14, 3); g.fill(); g.fillStyle = '#fff'; g.fillText(w.l.ref, x, y + 0.5); } }
+  }
   /** Wichtige Straßen mit wenigen Punkten für die weite Ansicht, dazu Stellen für die Nummernschilder. */
   grobBauen() {
     const S = this.sp.strassen, G = []; this.schilder = []; for (let w = 0; w < S.zahl; w++) { const kl = S.kl[w]; if (kl > 4 || S.merk[w] & 8 && kl > 0) continue; const a = S.von[w], b = S.von[w + 1] - 1, P = [S.X[a], S.Z[a]]; let x0 = P[0], x1 = P[0], z0 = P[1], z1 = P[1]; for (let i = a + 1; i <= b; i++) { const x = S.X[i], z = S.Z[i]; if (i < b && Math.hypot(x - P.at(-2), z - P.at(-1)) < 90) continue; P.push(x, z); x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); } G.push({ kl, P, x0, x1, z0, z1 }); const n = S.nummern[S.nr[w]]; if (n && /^[AB] ?\d/.test(n) && !(S.merk[w] & 8)) { const i = (a + b) >> 1; this.schilder.push([S.X[i], S.Z[i], n.split(';')[0], kl]); } } return G;
@@ -79,6 +85,7 @@ export class Karte {
     g.save(); g.beginPath(); g.rect(bx, by, q.b * q.s * m, q.h * q.s * m); g.clip();
     for (const r of L.grenzen) { g.strokeStyle = r.art ? '#8c8f94aa' : '#0f3d7a66'; g.lineWidth = r.art ? 1.4 : 3; g.setLineDash(r.art ? [6, 5] : []); g.beginPath(); this.linie(r.P, true); g.stroke(); } g.setLineDash([]); g.restore();
     this.strassen(x0, z0, x1, z1);
+    if (m > 0.011) this.trams(x0, z0, x1, z1);
     // Trassen: weißer Rand, dann nach Art gefärbt; zweigleisige dicker
     if (m >= GENAU) this.gleisplan(x0, z0, x1, z1);
     const da = (m >= GENAU ? [] : S.kanten).filter(e => e.x1 > x0 && e.x0 < x1 && e.z1 > z0 && e.z0 < z1), dick = klemme(m * 70, 0.55, 1.5);

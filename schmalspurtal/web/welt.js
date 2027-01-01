@@ -57,10 +57,12 @@ export class Welt {
   /** Legt das Gelände flach unter die Straßen; am Gleis behält der Bahndamm Vorrang. weg bekommt den Abstand zum Straßenrand. */
   anStrassen(aus, naehe, weg, x0, z0, s) {
     weg.fill(99); const S = this.strassen; if (!S || s > 12) return; const R = 14 + s, x1 = x0 + s * (M - 1), z1 = z0 + s * (M - 1), sink = 0.1 + s * 0.035, schritt = Math.max(16, s * 3), vor = s * 0.75 + 0.5, r = (R + 7) / s; let ziel = null, unten = null;
-    for (const i of S.im(x0 - R - 7, z0 - R - 7, x1 + R + 7, z1 + R + 7)) {
-      const w = S.wem[i]; if (S.tunnel(w)) continue; const ax = S.X[i], az = S.Z[i], dx = S.X[i + 1] - ax, dz = S.Z[i + 1] - az, l = Math.hypot(dx, dz); if (Math.max(ax, ax + dx) < x0 - R - 7 || Math.min(ax, ax + dx) > x1 + R + 7 || Math.max(az, az + dz) < z0 - R - 7 || Math.min(az, az + dz) > z1 + R + 7) continue; const auf = S.bruecke(w), n = Math.max(1, Math.ceil(l / schritt)), hb = S.hb[w]; ziel ??= new Float32Array(M * M); let ya = S.hoehe(i);
+    // Straßen und dazu die Straßenbahngleise auf eigenem Bahnkörper
+    const T = this.tram, teile = [...S.im(x0 - R - 7, z0 - R - 7, x1 + R + 7, z1 + R + 7)]; if (T) for (const q of T.im(x0 - R, z0 - R, x1 + R, z1 + R)) { const [e, j] = q; if (!e.tunnel && !e.bahn && !(e.drin[j] && e.drin[j + 1])) teile.push(q); }
+    for (const i of teile) {
+      const e = typeof i === 'number' ? null : i[0], j = e ? i[1] : i, w = e ? -1 : S.wem[i]; if (!e && S.tunnel(w)) continue; const X = e ? e.X : S.X, Z_ = e ? e.Z : S.Z, ax = X[j], az = Z_[j], dx = X[j + 1] - ax, dz = Z_[j + 1] - az, l = Math.hypot(dx, dz); if (Math.max(ax, ax + dx) < x0 - R - 7 || Math.min(ax, ax + dx) > x1 + R + 7 || Math.max(az, az + dz) < z0 - R - 7 || Math.min(az, az + dz) > z1 + R + 7) continue; const auf = e ? e.bruecke : S.bruecke(w), n = Math.max(1, Math.ceil(l / schritt)), hb = e ? 1.35 : S.hb[w]; ziel ??= new Float32Array(M * M); let ya = e ? T.hoehe(e, j, 0, ax, az) : S.hoehe(i);
       for (let q = 0; q < n; q++) {
-        const ta = q / n, tb = (q + 1) / n, px = ax + dx * ta, pz = az + dz * ta, ex = dx / n, ez = dz / n, ee = ex * ex + ez * ez || 1, yb = S.auf(i, tb, ax + dx * tb, az + dz * tb), y0 = ya; ya = yb; if (auf && this.erde.grund(px + ex / 2, pz + ez / 2) < (y0 + yb) / 2 - 1.2) continue; const hohl = s < 6 && S.unten(px + ex / 2, pz + ez / 2, 9 + Math.sqrt(ee) / 2) !== null; if (hohl) unten ??= new Uint8Array(M * M); const fx = (px - x0) / s, fz = (pz - z0) / s, gx = fx + ex / s, gz = fz + ez / s;
+        const ta = q / n, tb = (q + 1) / n, px = ax + dx * ta, pz = az + dz * ta, ex = dx / n, ez = dz / n, ee = ex * ex + ez * ez || 1, yb = e ? T.hoehe(e, j, tb, ax + dx * tb, az + dz * tb) : S.auf(i, tb, ax + dx * tb, az + dz * tb), y0 = ya; ya = yb; if (auf && this.erde.grund(px + ex / 2, pz + ez / 2) < (y0 + yb) / 2 - 1.2) continue; const hohl = s < 6 && S.unten(px + ex / 2, pz + ez / 2, 9 + Math.sqrt(ee) / 2) !== null; if (hohl) unten ??= new Uint8Array(M * M); const fx = (px - x0) / s, fz = (pz - z0) / s, gx = fx + ex / s, gz = fz + ez / s;
         const a0 = Math.max(0, Math.ceil(Math.min(fx, gx) - r)), a1 = Math.min(M - 1, Math.floor(Math.max(fx, gx) + r)), b0 = Math.max(0, Math.ceil(Math.min(fz, gz) - r)), b1 = Math.min(M - 1, Math.floor(Math.max(fz, gz) + r));
         for (let b = b0; b <= b1; b++) for (let a = a0; a <= a1; a++) { const k = b * M + a, wx = x0 + a * s - px, wz = z0 + b * s - pz, t = klemme((wx * ex + wz * ez) / ee, 0, 1), d = Math.sqrt((wx - ex * t) ** 2 + (wz - ez * t) ** 2) - hb; if (d < weg[k]) { weg[k] = d; ziel[k] = y0 + (yb - y0) * t - sink; if (unten) unten[k] = hohl && Math.abs(t - 0.5) < 0.5 ? 1 : 0; } }
       }
@@ -108,7 +110,7 @@ export class Welt {
   }
   stellen(t) { t.netz.matrix.makeTranslation(t.x0 - U.x, 0, t.z0 - U.z); t.netz.updateMatrixWorld(true); }
   /** Der Nullpunkt der Darstellung ist gewandert. */
-  verschieben() { for (const t of this.kacheln.values()) this.stellen(t); this.natur.ort.x = this.natur.grasOrt.x = 1e9; this.haeuser.nr = -1; this.wasser.verschieben(); this.gleisbild?.verschieben(); this.strassenbild?.verschieben(); }
+  verschieben() { for (const t of this.kacheln.values()) this.stellen(t); this.natur.ort.x = this.natur.grasOrt.x = 1e9; this.haeuser.nr = -1; this.wasser.verschieben(); this.gleisbild?.verschieben(); this.strassenbild?.verschieben(); this.trambild?.verschieben(); }
   fuellen(t) {
     const s = ZELLE * 2 ** t.l, x0 = t.x0 - s, z0 = t.z0 - s; let H, NA;
     let WE; if (t.l === 0) { const f = this.feld(t.i, t.j); H = f.hoehen; NA = f.naehe; WE = f.weg; } else { WE = this.we ??= new Float32Array(M * M);

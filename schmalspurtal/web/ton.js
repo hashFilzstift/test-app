@@ -54,6 +54,8 @@ export const ton = {
     else if (art === 'strom') for (let i = 0; i < 5; i++) this.klang([1900], 0.13, 0.14, 'triangle', i * 0.26);
     else this.klang([311, 370], 0.8, 0.12, 'sawtooth');
   },
+  /** Glocke der Straßenbahn. */
+  klingel(laut = 1) { for (const v of [0, 0.16]) { this.klang([2093], 0.5, 0.07 * laut, 'sine', v); this.klang([3520], 0.25, 0.03 * laut, 'sine', v); } },
   muenze() { this.klang([1318], 0.12, 0.05); this.klang([1760], 0.22, 0.05, 'sine', 0.08); },
   bauen() { this.stoss(420, 0.12, 0.5, 2); setTimeout(() => this.stoss(1500, 0.09, 0.3, 6), 90); },
   warnung() { this.klang([620], 0.5, 0.16, 'square'); this.klang([620], 0.5, 0.16, 'square', 0.6); },

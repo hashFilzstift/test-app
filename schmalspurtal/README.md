@@ -48,9 +48,17 @@ Der früher geplante Ausbau auf ganz Deutschland ist gestrichen, das Spiel bleib
 - `leute.js`: Fahrgäste auf den Bahnsteigen in der Nähe der Kamera. Ihre Zahl folgt der Nachfrage und der Zeit seit dem letzten Zug.
 - `stoerung.js`: Baum im Gleis, Signalausfall, Zugschaden. Gesperrte Gleise sind in `bahn.wer` mit -7 belegt, `bahn.meiden` lässt die Wegsuche umleiten. Häufigkeit, Dauer und Kosten sind Spielwerte.
 
+## Historische Loks, Fernverkehr, Straßenbahnen
+
+- `zuege6.js`: sächsische IV K (Gelenklok nach Meyer, 9 m), Baureihe 232 mit drei Achsen je Drehgestell, V 100 der Reichsbahn, ICE 4 siebenteilig, Ellok nach Siemens Vectron und blaue Reisezugwagen nach Prag. Die Altbaulok 99.73 ist eine Variante der vorhandenen Dampflok, der Intercity eine weiße Fassung von TRAXX und Doppelstockwagen. Drehzapfenabstände von Baureihe 232 und V 100, die Länge der Altbaulok und die Maße des Vectron sind aus dem Gedächtnis und nicht mit einer Quelle belegt.
+- Neue Zugarten: Fernverkehr und Museumszüge. Bei Museumszügen setzt die Lok am Ende um. Der Kesselwagenzug mit Baureihe 232 fährt ohne Oberleitung.
+- Das Dreischienengleis der Döllnitzbahn in Oschatz gehört im Spiel zur Schmalspur, damit die Strecke durchgehend befahrbar ist (`gleise.js`).
+- `tram.js`: Straßenbahnen in Leipzig, Dresden, Chemnitz, Zwickau, Plauen, Görlitz und im Kirnitzschtal auf ihren echten Gleisen mit echten Linien und Haltestellen. Jede Linie ist ein geschlossener Umlauf mit eigenem Zeitplan; nahe der Kamera halten die Bahnen Abstand und bremsen vor Autos, Autos bremsen vor Bahnen. Takt, Tempo, Haltezeit, Maste, Wartehäuschen sowie Gras oder Schotter im Gleis sind Spielwerte. Linie 5 in Chemnitz und Linie 20 in Dresden fehlen, weil ihr Weg in den Daten nicht zu einem Umlauf passt.
+- `tramwagen.js` und `stadtbahn.js`: Gelenkwagen und kantige Tatra-Wagen in den Farben der Städte, ohne Logos. Die Farben in Plauen und im Kirnitzschtal sind nicht nach Fotos geprüft.
+
 ## Fahrzeuge
 
-Alle Fahrzeuge sind in `fahrzeuge.js`, `zuege4.js`, `zuege5.js` und `verkehr.js` selbst im Code modelliert, an Vorbilder angelehnt und ohne Logos oder Schriftzüge: Diesellok nach Siemens ER20 (Baureihe 223), Reichsbahn-Abteilwagen mit Steuerwagen, rote Doppelstockwagen mit Steuerwagen, 750-mm-Dampflok nach Baureihe 99.77-79 mit Schmalspurwagen, elektrische Triebzüge nach Baureihe 1440 (Drei- und Fünfteiler) und 1440.4 mit Akku. Texturen entstehen im Code.
+Alle Fahrzeuge sind in `fahrzeuge.js`, `zuege4.js`, `zuege5.js`, `zuege6.js`, `tramwagen.js` und `verkehr.js` selbst im Code modelliert, an Vorbilder angelehnt und ohne Logos oder Schriftzüge: Diesellok nach Siemens ER20 (Baureihe 223), Reichsbahn-Abteilwagen mit Steuerwagen, rote Doppelstockwagen mit Steuerwagen, 750-mm-Dampflok nach Baureihe 99.77-79 mit Schmalspurwagen, elektrische Triebzüge nach Baureihe 1440 (Drei- und Fünfteiler) und 1440.4 mit Akku. Texturen entstehen im Code.
 
 ## Maßstab
 
@@ -70,3 +78,4 @@ Neu erzeugen:
 2. Alle Dateien nach `roh/` laden, dann `strecken.py`, `gewaesser.py`, `gleise.py` und `packen.py` aus `karte/` nacheinander mit `roh` aufrufen, `packen.py` zusätzlich mit `karte/daten`.
 3. `luecken.py roh` trägt Gleise außerhalb des Grundgebiets nach, `node karte/ergaenzen.mjs roh` schreibt sie samt fehlenden Streckenabschnitten in `netz.json`.
 4. Für Straßen und Gebäude den Workflow mit `teil=strassen` starten, dann `strassen_packen.py roh karte/daten` aufrufen.
+5. Für Straßenbahnen den Workflow mit `teil=strassenbahn` starten, dann nach `strassen_packen.py` noch `strassenbahn_packen.py roh karte/daten` aufrufen.

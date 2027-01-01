@@ -52,6 +52,16 @@ export const VORLAGEN = [
   { name: 'S 30 Leipzig – Schkeuditz', typ: 'mireo4', linie: 'S 30', von: 'Leipzig Hbf', nach: 'Schkeuditz', takt: 60 },
   { name: 'Container Riesa – Grenze', typ: 'container', halte: ['Riesa', 'Bad Schandau'], takt: 120 },
   { name: 'Chemie Nünchritz – Grenze', typ: 'kessel', halte: ['Nünchritz', 'Bad Schandau'], takt: 120 },
+  { name: 'ICE Dresden – Leipzig', typ: 'ice4', linie: 'ICE 50', halte: ['Dresden Hbf', 'Dresden-Neustadt', 'Leipzig Hbf'], ueber: ['Dresden Hbf', 'Dresden Mitte', 'Dresden-Neustadt', 'Coswig (b Dresden)', 'Riesa', 'Wurzen', 'Borsdorf (Sachsen)', 'Leipzig-Engelsdorf', 'Leipzig-Anger-Crottendorf', 'Leipzig-Sellerhausen', 'Leipzig Hbf'], dazu: [480], takt: 120 },
+  { name: 'IC Dresden – Leipzig', typ: 'ic2', linie: 'IC 55', halte: ['Dresden Hbf', 'Dresden-Neustadt', 'Riesa', 'Leipzig Hbf'], ueber: ['Dresden Hbf', 'Dresden Mitte', 'Dresden-Neustadt', 'Coswig (b Dresden)', 'Riesa', 'Wurzen', 'Borsdorf (Sachsen)', 'Leipzig-Engelsdorf', 'Leipzig-Anger-Crottendorf', 'Leipzig-Sellerhausen', 'Leipzig Hbf'], dazu: [480], takt: 120 },
+  { name: 'ComfortJet Grenze – Elsterwerda', typ: 'ec', linie: 'RJ', halte: ['Bad Schandau', 'Dresden Hbf', 'Elsterwerda'], takt: 120 },
+  { name: 'Zittauer Bahn mit Altbaulok', typ: 'dampf7', von: 'Zittau', nach: 'Oybin', takt: 120 },
+  { name: 'Weißeritztalbahn mit Altbaulok', typ: 'dampf7', von: 'Freital-Hainsberg', nach: 'Kurort Kipsdorf', takt: 120 },
+  { name: 'Preßnitztalbahn', typ: 'dampf4', von: 'Steinbach', nach: 'Jöhstadt', takt: 120 },
+  { name: 'Döllnitzbahn mit IV K', typ: 'dampf4', von: 'Oschatz', nach: 'Mügeln (b Oschatz)', takt: 120 },
+  { name: 'V 100 Zwickau – Schwarzenberg', typ: 'v100', halte: ['Zwickau (Sachsen) Hbf', 'Aue (Sachsen)', 'Schwarzenberg (Erzgebirge)'], takt: 240 },
+  { name: 'Ludmilla Chemnitz – Leipzig', typ: 'ludmilla', halte: ['Chemnitz Hbf', 'Geithain', 'Leipzig Hbf'], takt: 240 },
+  { name: 'Chemie mit Ludmilla', typ: 'kesselD', halte: ['Böhlen (b Leipzig)', 'Nünchritz'], takt: 120 },
 ];
 /** Halte und Kaufweg eines Vorschlags; zwischen(a, b) liefert alle Halte einer Strecke. */
 export function linie(v, halt, zwischen) {
