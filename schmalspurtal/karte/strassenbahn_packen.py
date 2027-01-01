@@ -169,6 +169,24 @@ for e in K:
             else:
                 soll = 6.3 if h > 1.5 or e['br'] else -5.3; dd = soll - h; kreuz['angepasst'] += 1; e['ab'] += dd * np.clip(1 - np.abs(u - st) / 90, 0, 1)
 print('Kreuzungen mit der Bahn', dict(kreuz))
+# ---------- Zu steile Stellen ausgleichen: höchstens 7 % auf eigenem Bahnkörper, 11 % in der Straße ----------
+nr_ = {}; IDX = []; Yg = []; fest = []
+for e in K:
+    l = []
+    for i in range(len(e['Q'])):
+        k = e['n'][0] if i == 0 else e['n'][-1] if i == len(e['Q']) - 1 else None
+        if k is not None and k in nr_: l.append(nr_[k]); continue
+        l.append(len(Yg)); Yg.append(e['G'][i] + e['ab'][i]); fest.append(0.15 if e['drin'][i] or e['bahn'] else 1.0)
+        if k is not None: nr_[k] = l[-1]
+    IDX.append(np.array(l))
+Yg = np.array(Yg); fest = np.array(fest); alt = Yg.copy(); a_ = np.concatenate([q[:-1] for q in IDX]); b_ = np.concatenate([q[1:] for q in IDX]); d_ = np.concatenate([np.maximum(0.3, np.hypot(*np.diff(e['Q'], axis=0).T)) for e in K]); gr_ = np.where((fest[a_] < 1) & (fest[b_] < 1), 0.11, 0.07) * d_; w_ = fest[a_] + fest[b_]; zahl_ = np.maximum(1, np.bincount(np.concatenate([a_, b_]), minlength=len(Yg)))
+steil = lambda: int((np.abs(Yg[b_] - Yg[a_]) > gr_ * 1.3).sum()); print('zu steil vorher', steil())
+for _ in range(4000):
+    h = Yg[b_] - Yg[a_]; zu = np.sign(h) * np.maximum(0, np.abs(h) - gr_)
+    if np.abs(zu).max() < 0.01: break
+    v = np.zeros(len(Yg)); np.add.at(v, a_, zu * fest[a_] / w_); np.add.at(v, b_, -zu * fest[b_] / w_); Yg += v / zahl_ * 1.5
+print('zu steil nachher', steil(), 'größte Änderung m', round(float(np.abs(Yg - alt).max()), 1))
+for e, q in zip(K, IDX): e['ab'] = Yg[q] - e['G']
 # ---------- Schreiben ----------
 # Nur Gleise, die zu einer der Städte gehören; die Stadt kommt von der nächsten Linie
 aus = []; nr = {}; mitte = defaultdict(list)
