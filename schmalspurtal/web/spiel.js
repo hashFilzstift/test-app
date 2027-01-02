@@ -83,7 +83,7 @@ class Spiel {
 
   // ---------- Bild ----------
   sichtNeu() { const k = this.auge; k.updateMatrixWorld(); this.sicht.setFromProjectionMatrix(this.mvp = (this.mvp ?? new THREE.Matrix4()).multiplyMatrices(k.projectionMatrix, k.matrixWorldInverse)); }
-  vollLaden() { this.kameraStellen(0); this.sichtNeu(); this.welt.vollLaden(this.auge, this.sicht); this.blick.nr++; this.welt.wasser.schmutz = true; this.blick.neu(this.auge); this.welt.wasser.aktuell(this.auge, this.blick, this.sicht, true); this.gleisbild.aktuell(this.auge, this.blick, 1e6); this.strassenbild.aktuell(this.auge, 1e6); this.trambild.aktuell(this.auge, 1e6); this.oberleitung.aktuell(this.auge, 1e6); }
+  vollLaden() { this.kameraStellen(0); this.sichtNeu(); this.welt.vollLaden(this.auge, this.sicht); this.blick.nr++; this.welt.wasser.schmutz = true; this.blick.neu(this.auge); this.welt.wasser.aktuell(this.auge, this.blick, this.sicht, true); this.gleisbild.aktuell(this.auge, this.blick, 1e6); this.gleisbild.dachAuf(this.kam, this.auge.position.y - this.welt.bodenHoehe, 9); this.strassenbild.aktuell(this.auge, 1e6); this.trambild.aktuell(this.auge, 1e6); this.oberleitung.aktuell(this.auge, 1e6); }
   /** Setzt die Kamera an eine andere Stelle und lädt das Gelände dort vor. */
   springen(x, z, weit) { this.flugEnde(); Object.assign(this.kam, { x, z, weit, art: 'frei', y: this.welt.erde.grund(x, z) }); this.kameraStellen(0); this.sichtNeu(); this.welt.aktuell(this.auge, this.sicht, 450); }
   groesse() {
@@ -144,7 +144,7 @@ class Spiel {
     uni.zeit.value += dt; this.wetter.aktuell(dt, this.minute, this); this.tageslauf.aktuell(dt, this.foto?.minute ?? this.minute);
     const k = this.auge, W = this.welt, r = this.renderer; this.sichtNeu(); this.blick.neu(k);
     if (verschieben(k.position.x, k.position.z)) { W.verschieben(); this.oberleitung.verschieben(); this.stoerBild(); this.blick.nr++; }
-    W.aktuell(k, this.sicht, this.flug || this.folgt ? 5 : 4); this.gleisbild.aktuell(k, this.blick); this.strassenbild.aktuell(k); this.trambild.aktuell(k); this.oberleitung.aktuell(k); W.haeuser.aktuell(this.blick, this.kam); W.natur.aktuell(this.blick, this.kam, k); W.wasser.aktuell(k, this.blick, this.sicht); if (!this.pruefung) this.betriebZeichnen(dt);
+    W.aktuell(k, this.sicht, this.flug || this.folgt ? 5 : 4); this.gleisbild.aktuell(k, this.blick); this.gleisbild.dachAuf(this.kam, k.position.y - W.bodenHoehe, dt); this.strassenbild.aktuell(k); this.trambild.aktuell(k); this.oberleitung.aktuell(k); W.haeuser.aktuell(this.blick, this.kam); W.natur.aktuell(this.blick, this.kam, k); W.wasser.aktuell(k, this.blick, this.sicht); if (!this.pruefung) this.betriebZeichnen(dt);
     // Schatten nicht in jedem Bild neu
     r.info.reset(); r.shadowMap.autoUpdate = false; this.bildNr = (this.bildNr ?? 0) + 1; if (this.pruefung || this.bildNr % STUFEN[this.stufe].takt === 0) r.shadowMap.needsUpdate = true;
     // Gezeichnet wird relativ zum wandernden Nullpunkt, gerechnet in echten Metern

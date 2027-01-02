@@ -56,6 +56,16 @@ Der früher geplante Ausbau auf ganz Deutschland ist gestrichen, das Spiel bleib
 - `tram.js`: Straßenbahnen in Leipzig, Dresden, Chemnitz, Zwickau, Plauen, Görlitz und im Kirnitzschtal auf ihren echten Gleisen mit echten Linien und Haltestellen. Jede Linie ist ein geschlossener Umlauf mit eigenem Zeitplan; nahe der Kamera halten die Bahnen Abstand und bremsen vor Autos, Autos bremsen vor Bahnen. Takt, Tempo, Haltezeit, Maste, Wartehäuschen sowie Gras oder Schotter im Gleis sind Spielwerte. Linie 5 in Chemnitz und Linie 20 in Dresden fehlen, weil ihr Weg in den Daten nicht zu einem Umlauf passt.
 - `tramwagen.js` und `stadtbahn.js`: Gelenkwagen und kantige Tatra-Wagen in den Farben der Städte, ohne Logos. Die Farben in Plauen und im Kirnitzschtal sind nicht nach Fotos geprüft.
 
+## Bahnhöfe, Bahnsteige, Häuser
+
+- `bahnhof.js`: Empfangsgebäude von Chemnitz, Dresden, Leipzig, Zwickau und Oberwiesenthal vereinfacht nach Fotos auf ihrem echten Grundriss, ohne Schriftzüge und Logos. Alle übrigen stehen auf ihrem echten Grundriss in erfundenen Bauweisen (Ziegel, Putz, Holz, modern). `HALLEN` beschreibt die Dächer der drei großen Hallen.
+- Die Dachhaut der Hallen verschwindet, wenn man von oben hineinsieht (`dachAuf` in `gleisbild.js`, `hallenStoff` in `stoffe.js`).
+- `steig.js`: Dächer, Bänke, Uhren, Anzeiger, Schilder, Wartehäuschen, Treppen und Lampen. Ausstattung und Dachlänge richten sich nach der Größe des Bahnhofs und sind Spielwerte. Sind in der Karte nur die zwei Kanten eines Inselbahnsteigs eingetragen, füllt `haelfte` die Lücke.
+- `fassade.js`: Baukasten für Wände, Fenster, Gesimse und Dächer. `stadt.js`: Gründerzeithaus, Plattenbau, Hochhaus und Umgebindehaus für die Nähe.
+- Unter Bahnsteigen und Hallen liegt Schotter, um Bahnhöfe ein befestigter Platz (`anBauten` in `welt.js`).
+- RB 86 Leipzig – Annaberg-Buchholz mit Akkuzug, seit 13. Dezember 2026 in Tagesrandlage; im Spiel als Vorschlag alle zwei Stunden. Die Oberleitung in Annaberg-Buchholz Süd stammt aus OpenStreetMap.
+- Grenzen: höchstens 450 Zeichenaufrufe und 1,5 Mio. Dreiecke auf Stufe Hoch.
+
 ## Fahrzeuge
 
 Alle Fahrzeuge sind in `fahrzeuge.js`, `zuege4.js`, `zuege5.js`, `zuege6.js`, `tramwagen.js` und `verkehr.js` selbst im Code modelliert, an Vorbilder angelehnt und ohne Logos oder Schriftzüge: Diesellok nach Siemens ER20 (Baureihe 223), Reichsbahn-Abteilwagen mit Steuerwagen, rote Doppelstockwagen mit Steuerwagen, 750-mm-Dampflok nach Baureihe 99.77-79 mit Schmalspurwagen, elektrische Triebzüge nach Baureihe 1440 (Drei- und Fünfteiler) und 1440.4 mit Akku. Texturen entstehen im Code.

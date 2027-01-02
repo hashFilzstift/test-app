@@ -192,8 +192,8 @@ export class Natur {
         if (W.gleisbild?.bebaut(x, z, 4)) continue;
         const h = E.raster(x, z), berg = weich(310, 525, h), sand = weich(220, 150, h) * weich(-95000, -35000, x) * 0.75, q = E.wurf(a, b, 25), m = E.rausch(x / 60, z / 60 + 70), nadel = was === DECKE.wald && m > 0.62 - berg * 0.55 - sand * 0.45;
         l[nadel ? (q < sand * 0.9 ? 'kiefer' : q < 0.55 ? 'fichte' : 'fichte2') : q < 0.68 ? 'buche' : 'birke'].push(x, z, (0.72 + g * 0.42) * (was === DECKE.ort ? 0.72 : 1), d);
-      } else if (p > 0.955 && was !== DECKE.werk && was !== DECKE.gleisfeld && was !== DECKE.tagebau && E.rausch(x / 30 + 12, z / 30 + 44) > 0.42 && E.trocken(x, z) > 1 && !W.haeuser.steht(f, x, z, 3) && !W.tram?.nah(x, z, 3) && !W.gleise?.nah(x, z, 4) && !W.strassen?.nah(x, z, 1.8)) l.busch.push(x, z, g, d);
-      else if (p > 0.95 && p < (was === DECKE.wald && E.raster(x, z) > 200 ? 0.965 : 0.952) && !W.haeuser.steht(f, x, z, 3) && !W.gleise?.nah(x, z, 3.5) && !W.strassen?.nah(x, z, 1.2) && !W.tram?.nah(x, z, 2.2)) l.stein.push(x, z, g * (0.5 + E.wurf(a, b, 26) * 1.3), d);
+      } else if (p > 0.955 && was !== DECKE.werk && was !== DECKE.gleisfeld && was !== DECKE.tagebau && E.rausch(x / 30 + 12, z / 30 + 44) > 0.42 && E.trocken(x, z) > 1 && !W.haeuser.steht(f, x, z, 3) && !W.tram?.nah(x, z, 3) && !W.gleise?.nah(x, z, 4) && !W.strassen?.nah(x, z, 1.8) && !W.gleisbild?.bebaut(x, z, 2)) l.busch.push(x, z, g, d);
+      else if (p > 0.95 && p < (was === DECKE.wald && E.raster(x, z) > 200 ? 0.965 : 0.952) && !W.haeuser.steht(f, x, z, 3) && !W.gleise?.nah(x, z, 3.5) && !W.strassen?.nah(x, z, 1.2) && !W.tram?.nah(x, z, 2.2) && !W.gleisbild?.bebaut(x, z, 1.5)) l.stein.push(x, z, g * (0.5 + E.wurf(a, b, 26) * 1.3), d);
     }
     f.pflanzen = {};
     for (const a of ALLE) { const L = l[a], k = L.length / 4; if (k) f.pflanzen[a] = { L: new Float32Array(L), M: new Float32Array(k * 16), n: k }; }

@@ -15,7 +15,7 @@ import { klemme, misch } from './form.js';
 const $ = id => document.getElementById(id), sauber = t => String(t).replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)};`), icon = n => `<svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-${n}"/></svg>`;
 const euro = v => Math.round(v).toLocaleString('de-DE') + ' €', km = m => (m / 1000).toLocaleString('de-DE', { maximumFractionDigits: 1, minimumFractionDigits: 1 }) + ' km', uhrzeit = m => `${String(Math.floor(m / 60) % 24).padStart(2, '0')}:${String(Math.floor(m % 60)).padStart(2, '0')}`, dauer = m => m < 60 ? Math.round(m) + ' min' : `${Math.floor(m / 60)} h ${String(Math.round(m % 60)).padStart(2, '0')} min`;
 export const STARTGELD = 420000;
-const GRUPPEN = ['Regionalzüge', 'S-Bahn', 'Fernverkehr', 'Güterzüge', 'Schmalspur', 'Museumszüge'], gruppe = t => t.schmal ? 'Schmalspur' : t.art ?? 'Regionalzüge', linien = t => t.linien ?? (t.strom && !t.gueter ? ['RE 3', 'RB 30', 'RB 45', 'RE 6'] : []), fasst = t => t.gueter ? `${t.plaetze} t ${t.gueter}` : `${t.plaetze} Plätze`;
+const GRUPPEN = ['Regionalzüge', 'S-Bahn', 'Fernverkehr', 'Güterzüge', 'Schmalspur', 'Museumszüge'], gruppe = t => t.schmal ? 'Schmalspur' : t.art ?? 'Regionalzüge', linien = t => t.linien ?? (t.strom && !t.gueter ? ['RE 3', 'RB 30', 'RB 45', 'RE 6', ...(t.akku ? ['RB 86', 'RB 80'] : [])] : []), fasst = t => t.gueter ? `${t.plaetze} t ${t.gueter}` : `${t.plaetze} Plätze`;
 /** Gegenden für die Vorschläge: Mittelpunkt und Umkreis in Metern. */
 const GEGEND = { Leipzig: ['Leipzig Hbf', 42000], Dresden: ['Dresden Hbf', 42000], Chemnitz: ['Chemnitz Hbf', 42000], Vogtland: ['Reichenbach (Vogtl) ob Bf', 34000], Lausitz: ['Löbau (Sachsen)', 46000] };
 export const Betrieb = {

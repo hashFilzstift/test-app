@@ -46,6 +46,10 @@ export function haus(sx, sz, h, o) {
     } else fenster(x, y, z, Math.min(0.95, ab * 0.42), 1.2, false);
   }
   for (const s of [-1, 1]) { if (sz > 4) for (const q of [-1, 1]) fenster(q * sz * 0.22, 0.95, s * (sx / 2 + 0.01), 0.8, 1.2, true); fenster(0, h + 0.12, s * (sx / 2 + 0.01), 0.62, Math.min(0.85, dh * 0.42), true); }
+  if (Form.fein) { // Vordach über der Tür, Dachfenster, Antenne
+    const x = -sx / 2 + ab * (Math.floor(zahl / 2) + 0.5); f.mit('dach').koerper(new THREE.BoxGeometry(1.7, 0.08, 1.05), x, 2.62, sz / 2 + 0.5, o.dach, 0.25).mit('holz'); for (const q of [-0.7, 0.7]) f.koerper(new THREE.BoxGeometry(0.08, 0.08, 0.9), x + q, 2.3, sz / 2 + 0.34, '#5b4330', -0.85);
+    for (const [u, s] of [[-sx * 0.24, 1], [sx * 0.02, -1]]) { const t = T * 0.5, y = h + dh - Math.sin(n) * t + 0.16, z = s * Math.cos(n) * t; f.mit('stahl').koerper(new THREE.BoxGeometry(0.95, 0.07, 1.25), u, y, z, '#4c5154', s * n).mit('fenster').koerper(new THREE.BoxGeometry(0.76, 0.05, 1.05), u, y + 0.03, z, scheibe(), s * n); }
+  }
   if (o.fachwerk) {
     f.mit('holz'); const c = '#4a3524';
     for (const s of [-1, 1]) { for (const y of [h * 0.52, h - 0.16]) f.box(0, y, s * (sz / 2 + 0.02), sx, 0.16, 0.08, c); for (let i = 0; i <= zahl; i++) f.box(-sx / 2 + ab * i, 0.35, s * (sz / 2 + 0.02), 0.16, h - 0.35, 0.08, c); }

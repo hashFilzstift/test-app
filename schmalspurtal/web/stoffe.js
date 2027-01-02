@@ -121,7 +121,7 @@ export const uni = {
   wolken: { value: 0 }, nass: { value: 0 }, schnee: { value: 0 }, herbst: { value: 0 }, kahl: { value: 0 },
   lampen: { value: 0 }, lampeOrt: feldVon(LAMPEN, () => new THREE.Vector4()), lampeRichtung: feldVon(LAMPEN, () => new THREE.Vector4()),
   mittel: feldVon(LISTE.length, () => new THREE.Vector4(0.5, 0.5, 0.5, 0.5)), feinBis: { value: new THREE.Vector2(260, 380) }, tFarbe: { value: null }, tNorm: { value: null }, zeit: { value: 0 }, sonne: { value: sonne }, dunst: { value: 0.0006 }, waldWeite: { value: 560 }, loch: { value: Array.from({ length: 6 }, () => new THREE.Vector3(1e7, 0, 1e7)) }, lochRichtung: { value: Array.from({ length: 6 }, () => new THREE.Vector2(1, 0)) },
-  skala: { value: LISTE.map(l => 1 / l[1]) }, metall: { value: LISTE.map(l => l[2]) }, staerke: { value: LISTE.map(l => l[3]) },
+  auf: { value: 0 }, skala: { value: LISTE.map(l => 1 / l[1]) }, metall: { value: LISTE.map(l => l[2]) }, staerke: { value: LISTE.map(l => l[3]) },
 };
 export const LUFT = /* glsl */`
 uniform vec3 sonne; uniform float dunst, tag, nacht, abend, hell, wolken;
@@ -220,10 +220,24 @@ const BAUTEIL = /* glsl */`
   roughnessFactor = f.a; metalnessFactor = metall[L];
   normal = beulen(normal, (n.xy * 2.0 - 1.0) * staerke[L], ux, uy);
   if (L == ${ART.licht}) totalEmissiveRadiance += vColor.rgb * mix(0.35, 3.2, nacht);
-  if (L == ${ART.fenster}) { float w = fract(vColor.r * 20.0 + 0.001); if (w < fensterAn) totalEmissiveRadiance += mix(vec3(1.0, 0.62, 0.27), vec3(1.0, 0.8, 0.5), fract(w * 7.0)) * nacht * (0.55 + 0.6 * fract(w * 13.0)); }
+  if (L == ${ART.fenster} || L == ${ART.glas}) { // Scheiben spiegeln den Himmel; hinter manchen hängt ein heller Vorhang
+    vec3 V = normalize(vWelt - cameraPosition), R = reflect(V, inverseTransformDirection(normal, viewMatrix)); float F = 0.13 + 0.75 * pow(1.0 - min(1.0, abs(dot(V, R - V)) * 0.5), 3.0), w = fract(vColor.r * 20.0 + 0.001);
+    vec3 S = R.y > 0.0 ? himmelFarbe(R) : mix(vec3(0.2, 0.23, 0.17), himmelFarbe(vec3(R.x, 0.02, R.z)), exp(R.y * 9.0)) * mix(0.1, 1.0, tag); if (L == ${ART.fenster}) { diffuseColor.rgb = mix(vec3(0.028, 0.033, 0.038), vec3(0.24, 0.225, 0.2), step(0.74, fract(w * 23.0)) * (0.35 + 0.65 * fract(w * 57.0))); } totalEmissiveRadiance += S * F * 0.75;
+  }
+  if (L == ${ART.fenster}) { float w = fract(vColor.r * 20.0 + 0.001); if (w < fensterAn) totalEmissiveRadiance += mix(vec3(1.0, 0.55, 0.2), vec3(1.0, 0.74, 0.42), fract(w * 7.0)) * nacht * (0.26 + 0.42 * fract(w * 13.0)); }
 }`;
 export const stoff = gemeinsam(new THREE.MeshStandardMaterial({ vertexColors: true }), {}, BAUTEIL);
 export const stoffFlotte = gemeinsam(new THREE.MeshStandardMaterial({ vertexColors: true }), {}, BAUTEIL, { LIVREE: 1 });
+
+/** Häuser weit weg: ein Klotz, auf dessen Längswände die Fensterreihen gemalt sind. */
+export const klotzStoff = gemeinsam(new THREE.MeshStandardMaterial({ vertexColors: true }), { v: 'varying vec3 vMass;', b: 'vMass = vec3(length(instanceMatrix[0].xyz), length(instanceMatrix[1].xyz), length(instanceMatrix[2].xyz));', f: 'varying vec3 vMass;' }, BAUTEIL + /* glsl */`
+if (int(vArt + 0.5) == ${ART.putz} && vOrt.y < 1.0) {
+  bool quer = abs(vObjN.x) > 0.5; float l = quer ? vMass.z : vMass.x; vec2 p = vec2((quer ? vOrt.z : vOrt.x) + 0.5, vOrt.y) * vec2(l, vMass.y), T = vec2(l / max(1.0, floor(l / 2.7)), vMass.y / max(1.0, floor(vMass.y / 2.95))), q = fract(p / T), d = fwidth(p) / T, m = clamp((vec2(0.2, 0.25) - abs(q - vec2(0.5, 0.54))) / max(d, 1e-4) + 0.5, 0.0, 1.0);
+  float a = m.x * m.y * (quer ? 0.0 : 1.0) * step(0.0, vOrt.y), z = fract(sin(dot(floor(p / T), vec2(12.9898, 78.233)) + vColor.r * 91.0 + vMass.x * 3.7) * 43758.5); a = mix(a, 0.19 * (quer ? 0.0 : 1.0), smoothstep(0.35, 0.8, max(d.x, d.y)));
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.055, 0.07, 0.085) + 0.13 * step(0.7, z), a * 0.92); totalEmissiveRadiance += a * (z < fensterAn * 0.8 ? vec3(1.0, 0.64, 0.3) * nacht * 0.5 : vec3(0.0));
+}`, { LIVREE: 1 });
+/** Dachhaut der Bahnhofshallen: von unten hell durchscheinend; auf = 1 blendet sie aus, damit man die Gleise sieht. */
+export const hallenStoff = gemeinsam(new THREE.MeshStandardMaterial({ vertexColors: true }), { f: 'uniform float auf;' }, 'if (auf > 0.0 && fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) < auf) discard;\n' + BAUTEIL + 'if (vObjN.y < -0.05) totalEmissiveRadiance += vColor.rgb * (tag * 0.62 + nacht * 0.05);\n');
 
 /** Gelände: Gewichte je Ecke (Erde, Fels, Sand, Schotter), Übergänge nach Texturhöhe. */
 const gelaende = loecher => gemeinsam(new THREE.MeshStandardMaterial({ vertexColors: true }), {

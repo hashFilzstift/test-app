@@ -35,7 +35,7 @@ export class Oberleitung {
     const an = v => [o[0] - o[4] * v, o[2] + o[3] * v]; for (const w of e.bruecke ? [2.9] : [3.15, 3.5, 4, 4.7, 5.6, 6.8, 8.2, 10, 12, 14]) for (const s of [1, -1]) { const [x, z] = an(w * s); if (!this.G.nah(x, z, e.bruecke ? 2.4 : 2.55) && !this.bild.bebaut(x, z, 0.5, true)) return [s, w]; } return null;
   }
   mast(f, t, e, o, da) {
-    const faehrt = this.B.an[e.id] === 2, B = faehrt ? '#a9a498' : '#8a6a52', S = faehrt ? '#7f888c' : '#7d5239', I = faehrt ? '#5b3a2c' : '#4d3a30', y = o[1], q = (v, h, l = 0) => [o[0] - t.x - o[4] * v + o[3] * l, y + h, o[2] - t.z + o[3] * v + o[4] * l]; if (this.bild.inHalle(o[0], o[2])) { stab(f.mit('stahl'), q(0, 7.6), q(0, DRAHT + 1.5), 0.03, S); return; }
+    const faehrt = this.B.an[e.id] === 2, B = faehrt ? '#a9a498' : '#8a6a52', S = faehrt ? '#7f888c' : '#7d5239', I = faehrt ? '#5b3a2c' : '#4d3a30', y = o[1], q = (v, h, l = 0) => [o[0] - t.x - o[4] * v + o[3] * l, y + h, o[2] - t.z + o[3] * v + o[4] * l]; if (this.bild.inHalle(o[0], o[2])) { if (faehrt) stab(f.mit('stahl'), q(0, 7.6), q(0, DRAHT + 1.5), 0.03, S); return; }
     const p = this.platz(o, e); if (!p) return; const [s, w] = p, m = q(s * w, 0), nah = da.find(d => Math.hypot(d[0] - m[0], d[1] - m[2]) < 1.3), r = w - 0.13;
     if (!nah) { da.push([m[0], m[2]]); f.mit('putz').rohr(m[0], y + 3.0, m[2], 0.13, e.bruecke ? 8.2 : 10.4, B, 'y', 0.2, 8); }
     if (w > 5) { stab(f.mit('stahl'), q(s * r, 7.5), q(-s * 0.35, 7.5), 0.07, S); stab(f, q(s * r, 8.05), q(s * w * 0.35, 7.55), 0.035, S); stab(f, q(s * 1.7, 7.5), q(s * 1.7, 5.7), 0.05, S); }

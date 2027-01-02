@@ -1,11 +1,12 @@
 // Zeichnet die Gleise: aus der Ferne ein Band, auf das Schotter, Schwellen und Schienen gemalt sind, aus der Nähe echte Schienen und Schwellen. Dazu Brücken, Bahnsteige und Gebäude.
 import * as THREE from 'three';
 import { Form, klemme } from './form.js';
-import { ART, stoff, gemeinsam } from './stoffe.js';
-import { scheibe } from './bauten.js';
+import { ART, stoff, gemeinsam, hallenStoff, uni } from './stoffe.js';
+import { empfang, lokschuppen, HALLEN } from './bahnhof.js';
+import { achse, steigdach, ausstatten } from './steig.js';
 import { U } from './ursprung.js';
 
-const WEIT = 600, NAH = 100, BETT = -0.17, FUSS = -0.62; // Kachelgrößen; Höhen gegen Schienenoberkante
+const WEIT = 600, NAH = 100, STEIG = 200, BETT = -0.17, FUSS = -0.62; // Kachelgrößen; Höhen gegen Schienenoberkante
 const key = (i, j) => (i + 5000) * 16384 + j + 5000;
 /** 0 Betonschwelle, 1 Holzschwelle; dazu 2, wenn die Schienen rostig sind, und 4, wenn das Gleis stillliegt und zuwächst. */
 let bahn = null; const typ = e => (e.kl < 2 && e.spur > 1.3 && e.v >= 60 ? 0 : 1) + (bahn && bahn.an[e.id] < 2 ? 6 : e.kl === 3 || e.kl === 4 || e.kl === 6 ? 2 : 0);
@@ -31,7 +32,6 @@ const bandStoff = gemeinsam(new THREE.MeshStandardMaterial({ polygonOffset: true
   normal = beulen(normal, (n.xy * 2.0 - 1.0) * 1.1 * (1.0 - max(sw, sch)), dFdx(vWelt.xz), dFdy(vWelt.xz));
 }`, { SCHNEE: '(0.66 * smoothstep(0.045, 0.13, abs(abs(vGl.x) - vGl.z - 0.036)))' });
 
-const glasStoff = new THREE.MeshStandardMaterial({ color: '#c4d6dc', transparent: true, opacity: 0.2, roughness: 0.12, metalness: 0.1, side: THREE.DoubleSide, depthWrite: false });
 const lin = c => { const f = new THREE.Color(c); return [f.r, f.g, f.b]; };
 /** Querschnitt einer Schiene um die Mitte v: [v0, y0, v1, y1, Oberfläche, Farbe]. */
 const profil = (v, rost) => { const K = rost > 1 ? lin('#96512f') : rost ? lin('#7b5a48') : lin('#c9cccd'), S = lin(rost > 1 ? '#7d4124' : '#6d4f3e'), k = 0.036, s = 0.012, u = 0.075; return [[v + k, 0, v - k, 0, rost ? ART.guss : ART.stahl, K], [v - k, 0, v - s, -0.045, ART.guss, S], [v + s, -0.045, v + k, 0, ART.guss, S], [v - s, -0.045, v - u, BETT + 0.015, ART.guss, S], [v + u, BETT + 0.015, v + s, -0.045, ART.guss, S]]; };
@@ -55,10 +55,10 @@ export class Gleisbild {
   auffrischen(kanten) { const W = new Set(), N = new Set(), G = this.G; for (const id of kanten) { const e = G.kanten[id]; for (let i = e.von; i < e.bis; i++) { const n = Math.max(1, Math.ceil(Math.hypot(G.X[i + 1] - G.X[i], G.Z[i + 1] - G.Z[i]) / 60)); for (let q = 0; q <= n; q++) { const x = G.X[i] + (G.X[i + 1] - G.X[i]) * q / n, z = G.Z[i] + (G.Z[i + 1] - G.Z[i]) * q / n; W.add(key(Math.floor(x / WEIT), Math.floor(z / WEIT))); N.add(key(Math.floor(x / NAH), Math.floor(z / NAH))); } } } for (const [m, s] of [[this.weit, W], [this.nah, N]]) for (const k of s) if (m.has(k)) this.weg(m, k); }
 
   constructor(gruppe, welt, gleise) {
-    this.welt = welt; this.G = gleise; this.gruppe = new THREE.Group(); gruppe.add(this.gruppe); this.weit = new Map(); this.nah = new Map(); this.weite = 90; this.sicht = 2600;
+    this.welt = welt; this.G = gleise; this.gruppe = new THREE.Group(); gruppe.add(this.gruppe); this.weit = new Map(); this.nah = new Map(); this.fein = new Map(); this.weite = 90; this.sicht = 2600;
     this.bauten = new Map(); for (const b of welt.land.bauten) { let x = 0, z = 0; for (const p of b.P) { x += p.x; z += p.z; } b.x = x / b.P.length; b.z = z / b.P.length; b.r = Math.max(...b.P.map(p => Math.hypot(p.x - b.x, p.z - b.z))); const k = key(Math.floor(b.x / WEIT), Math.floor(b.z / WEIT)); let l = this.bauten.get(k); if (!l) this.bauten.set(k, l = []); l.push(b); }
   }
-  steigDazu(b) { let x = 0, z = 0; for (const p of b.P) { x += p.x; z += p.z; } b.x = x / b.P.length; b.z = z / b.P.length; b.r = Math.max(...b.P.map(p => Math.hypot(p.x - b.x, p.z - b.z))); const k = key(Math.floor(b.x / WEIT), Math.floor(b.z / WEIT)); let l = this.bauten.get(k); if (!l) this.bauten.set(k, l = []); l.push(b); if (this.weit.has(k)) this.weg(this.weit, k); }
+  steigDazu(b) { let x = 0, z = 0; for (const p of b.P) { x += p.x; z += p.z; } b.x = x / b.P.length; b.z = z / b.P.length; b.r = Math.max(...b.P.map(p => Math.hypot(p.x - b.x, p.z - b.z))); b.steig = undefined; const k = key(Math.floor(b.x / WEIT), Math.floor(b.z / WEIT)); let l = this.bauten.get(k); if (!l) this.bauten.set(k, l = []); l.push(b); if (this.weit.has(k)) this.weg(this.weit, k); const s = key(Math.floor(b.x / STEIG), Math.floor(b.z / STEIG)); if (this.fein.has(s)) this.weg(this.fein, s); }
   /** Gemauerter Bogen zwischen zwei Pfeilern. */
   bogen(f, A, B, b, rand, c) {
     const l = Math.hypot(B.x - A.x, B.z - A.z), r = l / 2 - rand, N = 10, P = []; for (let i = 0; i <= N; i++) { const w = Math.PI * (1 - i / N), u = (l / 2 + Math.cos(w) * r) / l; P.push([u, A.y + (B.y - A.y) * u, -r * 0.92 - 0.6 + Math.sin(w) * r * 0.92]); }
@@ -78,6 +78,10 @@ export class Gleisbild {
   }
   /** Steht dort ein Bahnsteig oder Bahnhofsgebäude? */
   bebaut(x, z, r, ohneSteig = false) { for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) for (const b of this.bauten.get(key(Math.floor(x / WEIT) + i, Math.floor(z / WEIT) + j)) ?? []) { if (ohneSteig && b.art !== 2 && b.art !== 3 || Math.hypot(b.x - x, b.z - z) > b.r + r) continue; const P = b.P; let innen = false; for (let a = 0, c = P.length - 1; a < P.length; c = a++) { const A = P[a], C = P[c], dx = C.x - A.x, dz = C.z - A.z, t = klemme(((x - A.x) * dx + (z - A.z) * dz) / (dx * dx + dz * dz || 1), 0, 1); if ((b.art !== 1 || a) && Math.hypot(A.x + dx * t - x, A.z + dz * t - z) < r) return true; if (A.z > z !== C.z > z && x < (C.x - A.x) * (z - A.z) / (C.z - A.z) + A.x) innen = !innen; } if (innen && b.art !== 1) return true; } return false; }
+  /** Alle Bauten, die den Kreis berühren. */
+  umkreis(x, z, r) { const l = [], R = r + 320; for (let i = Math.floor((x - R) / WEIT); i <= Math.floor((x + R) / WEIT); i++) for (let j = Math.floor((z - R) / WEIT); j <= Math.floor((z + R) / WEIT); j++) for (const b of this.bauten.get(key(i, j)) ?? []) if (Math.hypot(b.x - x, b.z - z) < b.r + r) l.push(b); return l; }
+  /** Abstand zum Grundriss, innen 0; bei Linien zur Mitte. */
+  abstandZu(b, x, z) { const P = b.P; let innen = false, m = 1e18; for (let a = 0, c = P.length - 1; a < P.length; c = a++) { const A = P[a], C = P[c]; if (b.art !== 1 || a) { const dx = C.x - A.x, dz = C.z - A.z, t = klemme(((x - A.x) * dx + (z - A.z) * dz) / (dx * dx + dz * dz || 1), 0, 1), d = (A.x + dx * t - x) ** 2 + (A.z + dz * t - z) ** 2; if (d < m) m = d; } if (A.z > z !== C.z > z && x < (C.x - A.x) * (z - A.z) / (C.z - A.z) + A.x) innen = !innen; } return innen && b.art !== 1 ? 0 : Math.sqrt(m); }
   /** Liegt der Ort unter einer Bahnsteighalle? */
   inHalle(x, z) { for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) for (const b of this.bauten.get(key(Math.floor(x / WEIT) + i, Math.floor(z / WEIT) + j)) ?? []) { if (b.art !== 5 || Math.hypot(b.x - x, b.z - z) > b.r) continue; const P = b.P; let innen = false; for (let a = 0, c = P.length - 1; a < P.length; c = a++) if (P[a].z > z !== P[c].z > z && x < (P[c].x - P[a].x) * (z - P[a].z) / (P[c].z - P[a].z) + P[a].x) innen = !innen; if (innen) return true; } return false; }
   /** Zusammenhängende Läufe der Stücke, deren Mitte in der Kachel liegt. */
@@ -88,10 +92,10 @@ export class Gleisbild {
   meterBis(e, i) { let s = 0; for (let k = e.von; k < i; k++) s += Math.hypot(this.G.X[k + 1] - this.G.X[k], this.G.Z[k + 1] - this.G.Z[k]); return s; }
   netz(geo, material, t, extra = {}) { const m = new THREE.Mesh(geo, material); m.matrixAutoUpdate = false; m.receiveShadow = true; Object.assign(m, extra); m.ox = t.x; m.oz = t.z; this.stellen(m); this.gruppe.add(m); t.netze.push(m); return m; }
   stellen(m) { m.matrix.makeTranslation(m.ox - U.x, 0, m.oz - U.z); m.updateMatrixWorld(true); }
-  verschieben() { for (const k of [this.weit, this.nah]) for (const t of k.values()) for (const m of t.netze) this.stellen(m); if (this.boecke) this.nr = -1; }
+  verschieben() { for (const k of [this.weit, this.nah, this.fein]) for (const t of k.values()) for (const m of t.netze) this.stellen(m); if (this.boecke) this.nr = -1; }
 
   weitBauen(i, j) {
-    const t = { x: i * WEIT, z: j * WEIT, netze: [], mx: (i + 0.5) * WEIT, mz: (j + 0.5) * WEIT }, p = [], n = [], q = [], g = [], I = [], br = new Form(), glas = new Form('glas');
+    const t = { x: i * WEIT, z: j * WEIT, netze: [], mx: (i + 0.5) * WEIT, mz: (j + 0.5) * WEIT }, p = [], n = [], q = [], g = [], I = [], br = new Form(), haut = new Form('dach');
     for (const L of this.laeufe(i, j, WEIT)) {
       const e = L.e; if (e.tunnel) continue; const h = e.spur / 2, k = h / 0.7175, art = typ(e), b0 = k * 1.5, b1 = k * 2.55; let s0 = this.meterBis(e, L.von), vor = -1, P = [];
       for (let a = L.von; a < L.bis; a++) {
@@ -105,8 +109,8 @@ export class Gleisbild {
     }
     if (p.length) { const G = new THREE.BufferGeometry(); G.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); G.setAttribute('normal', new THREE.Float32BufferAttribute(n, 3)); G.setAttribute('quer', new THREE.Float32BufferAttribute(q, 2)); G.setAttribute('gl', new THREE.Float32BufferAttribute(g, 4)); G.setIndex(I); G.computeBoundingSphere(); G.boundingSphere.radius += 8; this.netz(G, bandStoff, t); }
     for (const m of this.portale(i, j)) this.portal(br, m, t);
-    for (const b of this.bauten.get(key(i, j)) ?? []) this.bauwerk(br, b, t, glas);
-    if (br.p.length) this.netz(br.geometrie(), stoff, t, { castShadow: true }); if (glas.p.length) this.netz(glas.geometrie(), glasStoff, t, { renderOrder: 3 }); return t;
+    for (const b of this.bauten.get(key(i, j)) ?? []) this.bauwerk(br, b, t, haut);
+    if (br.p.length) this.netz(br.geometrie(), stoff, t, { castShadow: true }); if (haut.p.length) { const m = this.netz(haut.geometrie(), hallenStoff, t, { castShadow: true }); m.haut = true; if (uni.auf.value >= 1) { m.castShadow = false; m.layers.set(31); } } return t;
   }
   /** Fahrbahn auf Pfeilern; über flachem Boden genügt der Damm. */
   bruecke(f, P, t, k) {
@@ -115,40 +119,77 @@ export class Gleisbild {
     for (let i = 0; i + 1 < P.length; i++) { const A = P[i], B = P[i + 1]; f.mit(stein ? 'mauer' : 'putz').viereck(q(A, b, -0.6), q(A, b, -0.6 - d), q(B, b, -0.6 - d), q(B, b, -0.6), c).viereck(q(A, -b, -0.6 - d), q(A, -b, -0.6), q(B, -b, -0.6), q(B, -b, -0.6 - d), c).viereck(q(A, b, -0.6 - d), q(A, -b, -0.6 - d), q(B, -b, -0.6 - d), q(B, b, -0.6 - d), c); f.mit('stahl'); for (const s of [-1, 1]) for (const y of [0.1, 0.6]) { const v = s * (b + 0.05); f.viereck(q(A, v, y), q(A, v, y - 0.07), q(B, v, y - 0.07), q(B, v, y), '#59646a').viereck(q(A, v, y - 0.07), q(A, v, y), q(B, v, y), q(B, v, y - 0.07), '#59646a'); } }
     let s = 0, naechst = stein ? 0.1 : 8, fuss = null; const T = stein ? 16 : 24; for (let i = 0; i + 1 < P.length; i++) { const A = P[i], B = P[i + 1], l = Math.hypot(B.x - A.x, B.z - A.z); while (naechst < s + l) { const u = (naechst - s) / l, x = A.x + (B.x - A.x) * u, z = A.z + (B.z - A.z) * u, y = A.y + (B.y - A.y) * u - 0.6 - d, g = W.erde.grund(x + t.x, z + t.z) - 2.5; if (y - g > 3.5 && !S?.nah(x + t.x, z + t.z, 1.5)) f.mit(stein ? 'mauer' : 'putz').box(x, g, z, stein ? 3 : 1.4, y - g, b * 1.9, c, -Math.atan2(A.tz, A.tx)); const F = { x, y, z, tx: A.tx, tz: A.tz, da: y - g > 5 }; if (stein && fuss && F.da && fuss.da) this.bogen(f.mit('mauer'), fuss, F, b * 0.95, 1.5, c); fuss = F; naechst += T; } s += l; }
   }
+  /** Zweite Hälfte eines Inselbahnsteigs: In der Karte sind oft nur die beiden Kanten eingetragen, dazwischen liegt kein Gleis. Liefert je Achspunkt [Abstand bis zur anderen Hälfte, bis zu deren Außenkante]. */
+  haelfte(b) {
+    if (b.haelfte !== undefined) return b.haelfte; b.haelfte = null; const S = this.steig(b, true); if (!S || S.A.length < 6) return null; const G = this.G, N = this.umkreis(b.x, b.z, b.r + 12).filter(c => c !== b && c.art < 2 && !c.gebaut), Z = new Map(), s = -S.seite;
+    S.A.forEach((q, i) => { let c = null, d0 = 0; for (let d = 0.2; d < 15; d += 0.4) { const v = s * (q.b + d), x = q.x - q.tz * v, z = q.z + q.tx * v; if (c) { if (this.abstandZu(c, x, z) > (c.art ? 1.4 : 0)) { let l = Z.get(c); if (!l) Z.set(c, l = []); l[i] = [d0, d]; return; } } else { if (G.nah(x, z, 1.5)) return; c = N.find(c => this.abstandZu(c, x, z) <= (c.art ? 1.4 : 0)) ?? null; d0 = d; } } });
+    for (const [c, l] of Z) if (l.filter(Boolean).length > S.A.length * 0.55) b.haelfte = { c, l }; return b.haelfte;
+  }
+  /** Umriss, Höhen, Mittelachse und Ausstattung eines Bahnsteigs; als Linie eingetragene bekommen 2,8 m Breite. */
+  steig(b, roh = false) {
+    if (!roh && b.steig !== undefined) return b.steig; if (!roh) b.steig = null; const G = this.G, P = b.P; let R = P.map(p => ({ x: p.x, z: p.z })); if (b.art === 1) { const l = [], r = []; P.forEach((p, i) => { const a = P[Math.max(0, i - 1)], c = P[Math.min(P.length - 1, i + 1)], w = Math.hypot(c.x - a.x, c.z - a.z) || 1, nx = -(c.z - a.z) / w * 1.4, nz = (c.x - a.x) / w * 1.4; l.push({ x: p.x + nx, z: p.z + nz }); r.unshift({ x: p.x - nx, z: p.z - nz }); }); R = [...l, ...r]; }
+    if (R.length < 3) return null; let F = 0; R.forEach((a, i) => { const c = R[(i + 1) % R.length]; F += a.x * c.z - c.x * a.z; }); if (F < 0) R.reverse(); // gegen den Uhrzeigersinn von oben gesehen
+    const y = (x, z) => (G.naechstes(x, z, 45)?.y ?? b.y) + 0.5, H = R.map(p => y(p.x, p.z)), A = achse(R), L = A.length; for (const q of A) q.y = y(q.x, q.z); const aus = q => G.nah(q.x - q.tz * (q.b + 1.7), q.z + q.tx * (q.b + 1.7), 1.6), seite = A.length && A.filter(aus).length > A.length * 0.4 ? 1 : -1; if (roh) return { A, seite };
+    const p = this.haelfte(b), paar = p && this.haelfte(p.c)?.c === b ? p : null, halb = !!paar && b.x * 7 + b.z > p.c.x * 7 + p.c.z, mitte = paar && !halb ? [] : null; if (mitte) { A.forEach((q, i) => { const l = paar.l[i]; if (!l) { q.offen = true; return; } const s = -seite, o = v => [q.x - q.tz * v * s, q.y, q.z + q.tx * v * s]; mitte.push({ i, a: o(q.b - 0.05), b: o(q.b + l[0] + 0.05) }); const v = s * l[1] / 2; q.x -= q.tz * v; q.z += q.tx * v; q.b += l[1] / 2; }); }
+    let h = null, d = 700; for (const q of bahn?.S.halte ?? []) { const e = Math.hypot(q.x - b.x, q.z - b.z); if (e < d) { d = e; h = q; } } const kat = h?.kat ?? 7, wurf = h ? (h.id * 7) % 10 : Math.abs(Math.round(b.x + b.z)) % 10, schmal = (G.naechstes(b.x, b.z, 45)?.e.spur ?? 1.4) < 1.3, alt = schmal || wurf < 4, halle = this.inHalle(b.x, b.z); let m = L >> 1, best = 1e9; if (h) A.forEach((q, i) => { const e = Math.hypot(q.x - h.x, q.z - h.z); if (e < best) { best = e; m = i; } }); m = L > 24 ? klemme(m, 12, L - 13) : L >> 1;
+    let dach = null; const lang = kat <= 3 ? 30 : kat < 5 ? 20 : kat < 6 ? 12 : 0; if (lang && !halle && !schmal && L > 12) { let a = m, e = m; const gut = i => A[i] && A[i].b > 2.3 && !A[i].offen && !this.inHalle(A[i].x, A[i].z); if (gut(m)) { while (e - a < lang && (gut(a - 1) && a > 1 || gut(e + 1) && e < L - 2)) { if (gut(a - 1) && a > 1) a--; if (e - a < lang && gut(e + 1) && e < L - 2) e++; } if (e - a > 6) { dach = [a, e]; m = (a + e) >> 1; } } }
+    if (halb) dach = null; return b.steig = { R, H, A, dach, mitte2: mitte, halb, s: -seite, alt, kat, halle, mitte: m, seite, treppe: !!dach && kat < 5, belag: schmal || kat > 6 && wurf % 3 === 0 ? ['schotter', '#a39a8a'] : wurf % 3 === 1 ? ['mauer', '#9c7a68'] : ['putz', '#a8a49b'] };
+  }
+  /** Ausstattung der Bahnsteige in der Nähe. */
+  steigBauen(i, j) {
+    const t = { x: i * STEIG, z: j * STEIG, netze: [], lampen: [], mx: (i + 0.5) * STEIG, mz: (j + 0.5) * STEIG }, f = new Form(), W = WEIT / STEIG; for (const b of this.bauten.get(key(Math.floor(i / W), Math.floor(j / W))) ?? []) { if (b.art > 1 || Math.floor(b.x / STEIG) !== i || Math.floor(b.z / STEIG) !== j) continue; const S = this.steig(b); if (!S) continue; S.gleis = (x, z) => this.G.nah(x, z, 2.7); ausstatten(f, S, t, t.lampen); }
+    if (f.p.length) this.netz(f.geometrie(), stoff, t, { castShadow: true }); return t;
+  }
+  lampen(x, z, r) { const l = []; for (const t of this.fein.values()) for (const p of t.lampen) if ((p.x - x) ** 2 + (p.z - z) ** 2 < r * r) l.push(p); return l; }
   bauwerk(f, b, t, W2) {
     const G = this.G, hoehe = (x, z) => G.naechstes(x, z, 45)?.y ?? b.y, P = b.P.map(p => ({ x: p.x, z: p.z }));
-    if (b.art < 2) { // Bahnsteig; als Linie eingetragene bekommen 2,8 m Breite
-      let R = P; if (b.art === 1) { const l = [], r = []; P.forEach((p, i) => { const a = P[Math.max(0, i - 1)], c = P[Math.min(P.length - 1, i + 1)], w = Math.hypot(c.x - a.x, c.z - a.z) || 1, nx = -(c.z - a.z) / w * 1.4, nz = (c.x - a.x) / w * 1.4; l.push({ x: p.x + nx, z: p.z + nz }); r.unshift({ x: p.x - nx, z: p.z - nz }); }); R = [...l, ...r]; }
-      if (R.length < 3) return; let F = 0; R.forEach((a, i) => { const c = R[(i + 1) % R.length]; F += a.x * c.z - c.x * a.z; }); if (F < 0) R.reverse(); // gegen den Uhrzeigersinn von oben gesehen
-      const H = R.map(p => hoehe(p.x, p.z) + 0.5), v = (i, y) => [R[i].x - t.x, y, R[i].z - t.z]; f.mit('mauer'); R.forEach((_, i) => { const k = (i + 1) % R.length; f.viereck(v(k, H[k] - 0.12), v(k, H[k] - 2), v(i, H[i] - 2), v(i, H[i] - 0.12), '#97897b'); }); f.mit('putz'); R.forEach((_, i) => { const k = (i + 1) % R.length; f.viereck(v(k, H[k]), v(k, H[k] - 0.12), v(i, H[i] - 0.12), v(i, H[i]), '#d9d5ca'); });
-      f.mit('putz'); for (const [a, c, d] of THREE.ShapeUtils.triangulateShape(R.map(p => new THREE.Vector2(p.x, p.z)), [])) { const A = v(a, H[a]), B = v(c, H[c]), C = v(d, H[d]), um = (B[0] - A[0]) * (C[2] - A[2]) - (B[2] - A[2]) * (C[0] - A[0]) > 0; f.p.push(...A, ...(um ? [...C, ...B] : [...B, ...C])); for (let q = 0; q < 3; q++) { f.n.push(0, 1, 0); f.c.push(...GRAU); f.a.push(f.art); } }
-      return;
+    if (b.art < 2) {
+      const S = this.steig(b); if (!S) return; const { R, H } = S, v = (i, y) => [R[i].x - t.x, y, R[i].z - t.z]; f.mit('mauer'); R.forEach((_, i) => { const k = (i + 1) % R.length; f.viereck(v(k, H[k] - 0.12), v(k, H[k] - 2), v(i, H[i] - 2), v(i, H[i] - 0.12), '#97897b'); }); f.mit('putz'); R.forEach((_, i) => { const k = (i + 1) % R.length; f.viereck(v(k, H[k]), v(k, H[k] - 0.12), v(i, H[i] - 0.12), v(i, H[i]), '#d9d5ca'); });
+      f.mit(S.belag[0]); const F = lin(S.belag[1]); for (const [a, c, d] of THREE.ShapeUtils.triangulateShape(R.map(p => new THREE.Vector2(p.x, p.z)), [])) { const A = v(a, H[a]), B = v(c, H[c]), C = v(d, H[d]), um = (B[0] - A[0]) * (C[2] - A[2]) - (B[2] - A[2]) * (C[0] - A[0]) > 0; f.p.push(...A, ...(um ? [...C, ...B] : [...B, ...C])); for (let q = 0; q < 3; q++) { f.n.push(0, 1, 0); f.c.push(...F); f.a.push(f.art); } }
+      if (S.mitte2) S.mitte2.forEach((q, k) => { const e = S.mitte2[k + 1]; if (!e || e.i !== q.i + 1) return; const v = p => [p[0] - t.x, p[1], p[2] - t.z], F = S.belag[1], l = [v(q.a), v(e.a), v(e.b), v(q.b)]; f.mit(S.belag[0]); if (S.s < 0) f.viereck(l[0], l[1], l[2], l[3], F); else f.viereck(l[3], l[2], l[1], l[0], F); f.mit('mauer'); for (const [p, n] of [[q, k ? null : 1], [e, S.mitte2[k + 2]?.i === e.i + 1 ? null : -1]]) if (n) { const a = v(p.a), c = v(p.b), u = o => [o[0], o[1] - 2, o[2]]; f.viereck(a, u(a), u(c), c, '#97897b').viereck(c, u(c), u(a), a, '#97897b'); } });
+      if (S.dach) steigdach(f, S.A, ...S.dach, S.alt, t); return;
     }
     if (b.art === 5) return this.halle(f, P, b.y, t, W2);
     if (b.art === 4) { f.mit('guss').rohr(b.x - t.x, hoehe(b.x, b.z) - 0.55, b.z - t.z, b.r, 0.1, '#4c4a47', 'y', b.r, 28); return; }
     // Empfangsgebäude und Lokschuppen auf ihrem echten Grundriss
     let F = 0; P.forEach((a, i) => { const c = P[(i + 1) % P.length]; F += a.x * c.z - c.x * a.z; }); if (F < 0) P.reverse(); F = Math.abs(F) / 2; if (F < 12) return;
-    const y0 = b.y, etagen = b.art === 3 ? 1 : F > 260 ? 2 : F > 90 ? 2 : 1, h = b.art === 3 ? 7 : etagen * 3.7 + (F > 1500 ? 4 : 0.6), W = ['#e2d3b0', '#c98d6c', '#d9c49a', '#e6dfcf', '#b9785c'][Math.round(b.x * 3 + b.z) % 5 | 0] ?? '#e2d3b0', v = (p, y) => [p.x - t.x, y, p.z - t.z];
-    P.forEach((p, i) => {
-      const c = P[(i + 1) % P.length], l = Math.hypot(c.x - p.x, c.z - p.z); if (l < 0.1) return; f.mit(b.art === 3 ? 'mauer' : 'putz').viereck(v(c, y0 + h), v(c, y0 - 3), v(p, y0 - 3), v(p, y0 + h), b.art === 3 ? '#a4604a' : W); const m = Math.floor(l / 3.4), dx = (c.x - p.x) / l, dz = (c.z - p.z) / l, nx = dz * 0.05, nz = -dx * 0.05;
-      f.mit('fenster'); for (let k = 0; k < Math.min(40, m); k++) for (let e = 0; e < etagen; e++) { const s = (k + 0.5) * l / m, y = y0 + 1.1 + e * 3.7, w = b.art === 3 ? 1.1 : 0.62, H = b.art === 3 ? 3.2 : 1.9, a = [p.x + dx * (s - w) + nx - t.x, 0, p.z + dz * (s - w) + nz - t.z], d = [p.x + dx * (s + w) + nx - t.x, 0, p.z + dz * (s + w) + nz - t.z]; f.viereck([d[0], y + H, d[2]], [d[0], y, d[2]], [a[0], y, a[2]], [a[0], y + H, a[2]], scheibe()); }
-    });
-    // Walmdach: nach innen gerückter First
-    const cx = P.reduce((s, p) => s + p.x, 0) / P.length, cz = P.reduce((s, p) => s + p.z, 0) / P.length, D = b.art === 3 ? '#6b6a6c' : '#8f4632', flach = P.length > 9 || F > 1500, dh = flach ? 0.5 : Math.min(4.5, Math.sqrt(F) * 0.24), r = flach ? 0.985 : 0.42; f.mit(flach ? 'fels' : 'dach');
-    const O = P.map(p => ({ x: cx + (p.x - cx) * (flach ? 1 : 1.05), z: cz + (p.z - cz) * (flach ? 1 : 1.05) })), I = P.map(p => ({ x: cx + (p.x - cx) * r, z: cz + (p.z - cz) * r })); P.forEach((_, i) => { const k = (i + 1) % P.length; f.viereck(v(I[k], y0 + h + dh), v(O[k], y0 + h - 0.1), v(O[i], y0 + h - 0.1), v(I[i], y0 + h + dh), flach ? '#8c877d' : D); });
-    const g = lin(flach ? '#8c877d' : D); for (const T of THREE.ShapeUtils.triangulateShape(I.map(p => new THREE.Vector2(p.x, p.z)), [])) { const [A, B, C] = T.map(q => v(I[q], y0 + h + dh)), um = (B[0] - A[0]) * (C[2] - A[2]) - (B[2] - A[2]) * (C[0] - A[0]) > 0; f.p.push(...A, ...(um ? [...C, ...B] : [...B, ...C])); for (let q = 0; q < 3; q++) { f.n.push(0, 1, 0); f.c.push(...g); f.a.push(f.art); } }
+    if (b.art === 2) { const e = empfang(b, P, G); if (e) f.form(e.f, e.x - t.x, b.y, e.z - t.z, -e.w); return; }
+    const y0 = b.y, h = 7, v = (p, y) => [p.x - t.x, y, p.z - t.z]; lokschuppen(f, P.map(p => ({ x: p.x - t.x, z: p.z - t.z })), y0, (x, z) => G.nah(x + t.x, z + t.z, 1.6));
+    const cx = P.reduce((s, p) => s + p.x, 0) / P.length, cz = P.reduce((s, p) => s + p.z, 0) / P.length, flach = P.length > 9 || F > 1500, D = flach ? '#5d5c5b' : '#56585c', dh = flach ? 0.9 : Math.min(4.5, Math.sqrt(F) * 0.24), r = flach ? 0.9 : 0.42; f.mit('dach');
+    const O = P.map(p => ({ x: cx + (p.x - cx) * 1.02, z: cz + (p.z - cz) * 1.02 })), I = P.map(p => ({ x: cx + (p.x - cx) * r, z: cz + (p.z - cz) * r })); P.forEach((_, i) => { const k = (i + 1) % P.length; f.viereck(v(I[k], y0 + h + dh), v(O[k], y0 + h), v(O[i], y0 + h), v(I[i], y0 + h + dh), D); });
+    const g = lin(D); for (const T of THREE.ShapeUtils.triangulateShape(I.map(p => new THREE.Vector2(p.x, p.z)), [])) { const [A, B, C] = T.map(q => v(I[q], y0 + h + dh)), um = (B[0] - A[0]) * (C[2] - A[2]) - (B[2] - A[2]) * (C[0] - A[0]) > 0; f.p.push(...A, ...(um ? [...C, ...B] : [...B, ...C])); for (let q = 0; q < 3; q++) { f.n.push(0, 1, 0); f.c.push(...g); f.a.push(f.art); } }
+    f.mit('mauer'); for (let k = 0; k < Math.min(10, Math.floor(F / 120)); k++) { const a = P[Math.floor((k + 0.5) / Math.min(10, Math.floor(F / 120)) * P.length)], x = cx + (a.x - cx) * 0.6, z = cz + (a.z - cz) * 0.6; f.mit('guss').rohr(x - t.x, y0 + h + dh + 0.6, z - t.z, 0.5, 2.2, '#4a4846', 'y', 0.42, 8).dreh(x - t.x, y0 + h + dh + 1.8, z - t.z, [[0.85, 0], [0.05, 0.5]], '#4a4846', 8); }
   }
-  /** Bahnsteighalle über den Gleisen: Bögen aus Stahl mit durchsichtigem Glas, damit man die Gleise darunter sieht. */
-  halle(f, P, y0, t, glas) {
-    const m = this.G.naechstes(P.reduce((s, p) => s + p.x, 0) / P.length, P.reduce((s, p) => s + p.z, 0) / P.length, 120, e => !e.tunnel); let ux = 1, uz = 0; if (m) [ux, uz] = this.G.tangente(m.e, m.i);
-    const Q = P.map(p => [p.x * ux + p.z * uz, -p.x * uz + p.z * ux]), a0 = Math.min(...Q.map(q => q[0])) + 0.5, a1 = Math.max(...Q.map(q => q[0])) - 0.5, n = Math.max(1, Math.round((a1 - a0) / 11)), ort = (u, v, y) => [u * ux - v * uz - t.x, y, u * uz + v * ux - t.z], N = 8; let vor = null; const F = '#5d6a70';
-    const stab = (A, B, b, h) => { const dx = B[0] - A[0], dy = B[1] - A[1], dz = B[2] - A[2], l = Math.hypot(dx, dz) || 1e-6, nx = -dz / l * b, nz = dx / l * b, p = (q, s, o) => [q[0] + nx * s, q[1] + o, q[2] + nz * s]; f.viereck(p(A, -1, 0), p(A, 1, 0), p(B, 1, 0), p(B, -1, 0), F).viereck(p(A, 1, 0), p(A, 1, -h), p(B, 1, -h), p(B, 1, 0), F).viereck(p(A, -1, -h), p(A, -1, 0), p(B, -1, 0), p(B, -1, -h), F).viereck(p(A, 1, -h), p(A, -1, -h), p(B, -1, -h), p(B, 1, -h), F); };
-    f.mit('stahl'); for (let i = 0; i <= n; i++) {
-      const u = a0 + (a1 - a0) * i / n, S = []; Q.forEach((A, k) => { const B = Q[(k + 1) % Q.length]; if (A[0] > u !== B[0] > u) S.push(A[1] + (B[1] - A[1]) * (u - A[0]) / (B[0] - A[0])); }); S.sort((a, b) => a - b); const R = [];
-      for (let k = 0; k + 1 < S.length; k += 2) { const w = S[k + 1] - S[k]; if (w < 5) continue; const z = Math.max(1, Math.round(w / 34)), b = w / z, hoch = Math.min(9, b * 0.24), l = []; for (let q = 0; q < z; q++) { const v = S[k] + q * b; for (let c = 0; c <= N; c++) l.push(ort(u, v + b * c / N, y0 + 7.5 + hoch * Math.sin(Math.PI * c / N) ** 0.8)); } for (let q = 0; q <= z; q++) { const o = ort(u, S[k] + q * b, y0); if (!this.G.nah(o[0] + t.x, o[2] + t.z, 1.9)) f.box(o[0], y0 - 0.6, o[2], 0.4, 8.1, 0.4, F); } for (let q = 0; q < l.length - 1; q++) if ((q + 1) % (N + 1)) stab(l[q], l[q + 1], 0.16, 0.5); R.push({ l, z }); }
-      if (vor && vor.length === R.length) R.forEach((r, k) => { const v = vor[k]; if (v.z !== r.z) return; for (let q = 0; q < r.l.length; q++) { if (q % 2 === 0 || !((q + 1) % (N + 1))) stab(v.l[q], r.l[q], 0.07, 0.16); if ((q + 1) % (N + 1) && q + 1 < r.l.length) glas.viereck(v.l[q], r.l[q], r.l[q + 1], v.l[q + 1], '#b9ccd3'); } }); vor = R;
+  /** Bahnsteighalle über den Gleisen: Stahlbinder, darüber die Dachhaut (eigene Form, sie lässt sich ausblenden). */
+  halle(f, P, y0, t, haut) {
+    const mx = P.reduce((s, p) => s + p.x, 0) / P.length, mz = P.reduce((s, p) => s + p.z, 0) / P.length, S = HALLEN.find(h => Math.hypot(h.x - mx, h.z - mz) < 12); let ux = 1, uz = 0;
+    if (S) { ux = Math.cos(S.w * Math.PI / 180); uz = Math.sin(S.w * Math.PI / 180); } else { const m = this.G.naechstes(mx, mz, 120, e => !e.tunnel); if (m) [ux, uz] = this.G.tangente(m.e, m.i); }
+    const ort = (u, v, y) => [mx + u * ux - v * uz - t.x, y0 + y, mz + u * uz + v * ux - t.z], frei = (u, v) => { const o = ort(u, v, 0); return !this.G.nah(o[0] + t.x, o[2] + t.z, 1.9); };
+    if (S?.kasten) { for (const q of S.schiffe) this.kasten(f, haut, q, ort, frei, S); return; }
+    const A = S ?? { haut: '#7f8a8e', innen: '#a4acaa', glas: [2, 3, 4, 5], stahl: '#5d6a70' }; if (S) { for (const [u0, u1, v0, v1, k, h] of S.schiffe) this.tonne(f, haut, u0, u1, () => [[v0, v1, 1]], k, h, ort, frei, A); return; }
+    const Q = P.map(p => [(p.x - mx) * ux + (p.z - mz) * uz, -(p.x - mx) * uz + (p.z - mz) * ux]); this.tonne(f, haut, Math.min(...Q.map(q => q[0])) + 0.5, Math.max(...Q.map(q => q[0])) - 0.5, u => { const s = []; Q.forEach((a, k) => { const b = Q[(k + 1) % Q.length]; if (a[0] > u !== b[0] > u) s.push(a[1] + (b[1] - a[1]) * (u - a[0]) / (b[0] - a[0])); }); s.sort((a, b) => a - b); const r = []; for (let k = 0; k + 1 < s.length; k += 2) if (s[k + 1] - s[k] > 5) r.push([s[k], s[k + 1], Math.max(1, Math.round((s[k + 1] - s[k]) / 34))]); return r; }, 7.5, 0, ort, frei, A);
+  }
+  tonne(f, haut, u0, u1, schnitt, K, H, ort, frei, A) {
+    const n = Math.max(1, Math.round((u1 - u0) / 11)), N = 8, F = A.stahl; let vor = null;
+    const stab = (A, B, b, h) => { const dx = B[0] - A[0], dz = B[2] - A[2], l = Math.hypot(dx, dz) || 1e-6, nx = -dz / l * b, nz = dx / l * b, p = (q, s, o) => [q[0] + nx * s, q[1] + o, q[2] + nz * s]; f.viereck(p(A, 1, 0), p(A, 1, -h), p(B, 1, -h), p(B, 1, 0), F).viereck(p(A, -1, -h), p(A, -1, 0), p(B, -1, 0), p(B, -1, -h), F).viereck(p(A, 1, -h), p(A, -1, -h), p(B, -1, -h), p(B, 1, -h), F).viereck(p(A, -1, 0), p(A, 1, 0), p(B, 1, 0), p(B, -1, 0), F); };
+    // beide Seiten der Haut; die untere leuchtet am Tag durch
+    const feld = (a, b, c, d, glas) => { haut.mit(glas ? 'glas' : 'lack').viereck(a, b, c, d, glas ? '#8fa5ad' : A.haut); haut.mit('lack').viereck(d, c, b, a, glas ? '#dfeaf0' : A.innen); };
+    for (let i = 0; i <= n; i++) {
+      const u = u0 + (u1 - u0) * i / n, R = [], rand = !i || i === n; f.mit('stahl');
+      for (const [a, b, z] of schnitt(u)) { const w = (b - a) / z, hoch = H || Math.min(9, w * 0.24), l = []; for (let q = 0; q < z; q++) for (let c = 0; c <= N; c++) l.push(ort(u, a + q * w + w * c / N, K + hoch * Math.sin(Math.PI * c / N) ** 0.8)); for (let q = 0; q <= z; q++) { const v = Math.min(b - 0.3, Math.max(a + 0.3, a + q * w)); if (frei(u, v)) { const o = ort(u, v, -0.6); f.box(o[0], o[1], o[2], 0.42, K + 0.6, 0.42, F); } } for (let q = 0; q < l.length - 1; q++) if ((q + 1) % (N + 1)) { stab(l[q], l[q + 1], 0.16, 0.6); if (rand) { const e = (q / (N + 1)) | 0, x = ort(u, a + e * w + w * (q % (N + 1)) / N, K - 0.4), y = ort(u, a + e * w + w * (q % (N + 1) + 1) / N, K - 0.4); feld(l[q], l[q + 1], y, x, !!A.glas.length); feld(l[q + 1], l[q], x, y, !!A.glas.length); } } R.push({ l, z }); }
+      if (vor && vor.length === R.length) R.forEach((r, k) => { const v = vor[k]; if (v.z !== r.z) return; for (let q = 0; q < r.l.length; q++) { if (q % 2 === 0 || !((q + 1) % (N + 1))) stab(v.l[q], r.l[q], 0.07, 0.2); if ((q + 1) % (N + 1) && q + 1 < r.l.length) { const a = e => [e[0], e[1] + 0.06, e[2]]; feld(a(v.l[q + 1]), a(r.l[q + 1]), a(r.l[q]), a(v.l[q]), A.glas.includes(q % (N + 1))); } } }); vor = R;
     }
   }
+  /** Moderne Halle: flaches Sägezahndach auf Betonstützen, ringsum Lamellen. */
+  kasten(f, haut, [u0, u1, v0, v1, H], ort, frei, A) {
+    const V = (a, b, c, d, x, y = x, art = 'stahl') => { haut.mit(art).viereck(a, b, c, d, x); haut.mit('lack').viereck(d, c, b, a, y); }, n = Math.round((u1 - u0) / 9.5), b = (u1 - u0) / n;
+    for (let i = 0; i < n; i++) { const a = u0 + i * b, e = a + b; V(ort(a, v1, H), ort(e, v1, H + 1.7), ort(e, v0, H + 1.7), ort(a, v0, H), A.haut, A.innen, 'lack'); V(ort(e, v0, H + 1.7), ort(e, v1, H + 1.7), ort(e, v1, H), ort(e, v0, H), '#93a9b1', '#e4eef2', 'glas'); }
+    const E = [[u0, v0], [u1, v0], [u1, v1], [u0, v1]]; for (let k = 0; k < 4; k++) { const [a, c] = E[k], [d, e] = E[(k + 1) % 4], l = Math.hypot(d - a, e - c), m = 12; for (let q = 0; q < m; q++) { const y = H + 1.7 - q * 0.82; for (const [s, t] of [[y, y - 0.7]]) V(ort(d, e, s), ort(d, e, t), ort(a, c, t), ort(a, c, s), q % 3 ? '#b4bcbe' : '#c3cacb', A.innen, 'stahl'); }
+      for (let q = 0, z = Math.round(l / 12); q < z; q++) { const s = q / z, u = a + (d - a) * s, v = c + (e - c) * s; if (frei(u, v)) { const o = ort(u, v, -0.6); f.mit('putz').rohr(o[0], o[1] + (H + 0.6) / 2, o[2], 0.45, H + 0.6, '#b9b6ae', 'y', 0.45, 12); } } }
+    f.mit('stahl'); for (let u = u0 + b; u < u1 - 1; u += b * 2) { const A0 = ort(u, v0, H - 0.1), B0 = ort(u, v1, H - 0.1), dx = B0[0] - A0[0], dz = B0[2] - A0[2], l = Math.hypot(dx, dz); f.box((A0[0] + B0[0]) / 2, A0[1] - 0.9, (A0[2] + B0[2]) / 2, l, 0.9, 0.3, A.stahl, -Math.atan2(dz, dx)); for (const s of [0.2, 0.4, 0.6, 0.8]) for (const d of [0, 2, -2, 3.5, -3.5]) { const v = v0 + (v1 - v0) * s + d; if (!frei(u, v)) continue; const o = ort(u, v, -0.6); f.mit('putz').rohr(o[0], o[1] + H / 2, o[2], 0.4, H, '#b9b6ae', 'y', 0.4, 10).mit('stahl'); break; } }
+  }
+  /** Blendet die Dachhaut der Halle aus, wenn die Kamera von oben hineinsieht. */
+  dachAuf(k, hoehe, dt) { const will = k.weit < 220 && hoehe > 11 && this.inHalle(k.x, k.z) ? 1 : 0, v = uni.auf.value; if (v === will && this.aufStand === v) return; const w = uni.auf.value = klemme(v + Math.sign(will - v) * dt * 2.5, 0, 1); this.aufStand = w; for (const t of this.weit.values()) for (const m of t.netze) if (m.haut) { m.castShadow = w < 0.5; m.layers.set(w >= 1 ? 31 : 0); } }
   nahBauen(i, j) {
     const t = { x: i * NAH, z: j * NAH, netze: [], mx: (i + 0.5) * NAH, mz: (j + 0.5) * NAH }, p = [], n = [], c = [], a = [], I = [], S = [[], [], []], Q = new THREE.Object3D();
     for (const L of this.laeufe(i, j, NAH)) {
@@ -164,7 +205,7 @@ export class Gleisbild {
   /** Baut Kacheln in der Nähe und räumt ferne weg; budget in Millisekunden. */
   aktuell(kamera, blick, budget = 3) {
     const c = kamera.position, ende = performance.now() + budget, hoch = Math.max(0, c.y - this.welt.bodenHoehe);
-    for (const [m, g, r, bau] of [[this.weit, WEIT, this.sicht, (i, j) => this.weitBauen(i, j)], [this.nah, NAH, hoch < this.weite ? this.weite : 0, (i, j) => this.nahBauen(i, j)]]) {
+    for (const [m, g, r, bau] of [[this.weit, WEIT, this.sicht, (i, j) => this.weitBauen(i, j)], [this.nah, NAH, hoch < this.weite ? this.weite : 0, (i, j) => this.nahBauen(i, j)], [this.fein, STEIG, hoch < 420 ? 150 + this.weite * 1.6 : 0, (i, j) => this.steigBauen(i, j)]]) {
       const l = []; if (r) for (let i = Math.floor((c.x - r) / g); i <= Math.floor((c.x + r) / g); i++) for (let j = Math.floor((c.z - r) / g); j <= Math.floor((c.z + r) / g); j++) { const d = Math.hypot(Math.max(i * g - c.x, 0, c.x - (i + 1) * g), Math.max(j * g - c.z, 0, c.z - (j + 1) * g)); if (d < r && !m.has(key(i, j))) l.push([d, i, j]); }
       l.sort((a, b) => a[0] - b[0]); for (const [, i, j] of l) { m.set(key(i, j), bau(i, j)); if (performance.now() > ende) break; } if (m === this.weit) this.offen = l.length;
       for (const [k, t] of m) { const d = Math.hypot(Math.max(Math.abs(t.mx - c.x) - g / 2, 0), Math.max(Math.abs(t.mz - c.z) - g / 2, 0)); if (d > r + g * 1.5) this.weg(m, k); else for (const n of t.netze) n.visible = d < r + g * 0.3; }
@@ -175,4 +216,3 @@ export class Gleisbild {
     this.boecke.count = n; this.boecke.visible = n > 0; this.boecke.instanceMatrix.needsUpdate = true;
   }
 }
-const GRAU = lin('#a8a49b');

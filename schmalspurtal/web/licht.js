@@ -37,7 +37,7 @@ export class Tageslauf {
     this.takt = (this.takt ?? 9) + dt;
     if (this.takt > 0.4) {
       this.takt = 0; const x = k.x, z = k.z, l = [];
-      for (const p of W.haeuser.lampen(x, z, 260)) l.push(p);
+      for (const p of W.haeuser.lampen(x, z, 260)) l.push(p); for (const p of sp.gleisbild.lampen(x, z, 260)) l.push(p);
       this.alle = l; this.nahe = l.map(p => [(p.x - x) ** 2 + (p.z - z) ** 2, p]).sort((a, b) => a[0] - b[0]).slice(0, zahl).map(q => q[1]);
     }
     const P = uni.lampeOrt.value, R = uni.lampeRichtung.value; let n = 0;

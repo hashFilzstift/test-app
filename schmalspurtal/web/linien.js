@@ -2,6 +2,7 @@
 export const VORLAGEN = [
   { name: 'RE 6 Chemnitz – Leipzig', typ: 're6alt', halte: ['Chemnitz Hbf', 'Burgstädt', 'Narsdorf', 'Geithain', 'Bad Lausick', 'Leipzig Hbf'], takt: 60 },
   { name: 'RE 6 mit Akkuzug', typ: 'akku3', linie: 'RE 6', halte: ['Chemnitz Hbf', 'Burgstädt', 'Narsdorf', 'Geithain', 'Bad Lausick', 'Leipzig Hbf'], takt: 60 },
+  { name: 'RB 86 Leipzig – Annaberg-Buchholz', typ: 'akku3', linie: 'RB 86', halte: ['Leipzig Hbf', 'Bad Lausick', 'Geithain', 'Narsdorf', 'Burgstädt', 'Chemnitz Hbf', 'Niederwiesa', 'Flöha', 'Flöha-Plaue', 'Erdmannsdorf-Augustusburg', 'Hennersdorf (Sachs)', 'Witzschdorf', 'Waldkirchen (Erzgeb)', 'Zschopau Ost', 'Zschopau', 'Wilischthal', 'Scharfenstein', 'Warmbad', 'Wolkenstein', 'Thermalbad Wiesenbad', 'Wiesa', 'Annaberg-Buchholz unterer Bahnhof', 'Annaberg-Buchholz Mitte', 'Annaberg-Buchholz Süd'], takt: 120 },
   { name: 'RB 45 bis Döbeln', typ: 'et3', linie: 'RB 45', von: 'Chemnitz Hbf', nach: 'Döbeln Hbf', takt: 60 },
   { name: 'RB 45 Chemnitz – Elsterwerda', typ: 'et3', linie: 'RB 45', von: 'Chemnitz Hbf', nach: 'Elsterwerda', takt: 60 },
   { name: 'RB 30 Dresden – Zwickau', typ: 'et3', linie: 'RB 30', von: 'Dresden Hbf', nach: 'Zwickau (Sachsen) Hbf', takt: 60 },
