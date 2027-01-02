@@ -15,7 +15,7 @@ export class Bahn {
     for (const e of G.kanten) { let s = 0; S[e.von] = 0; for (let i = e.von + 1; i <= e.bis; i++) S[i] = s += Math.hypot(G.X[i] - G.X[i - 1], G.Z[i] - G.Z[i - 1]); e.laenge = s; }
     this.folge = new Array(n * 2); this.kost = new Float64Array(n * 2).fill(NaN); this.grenze = new Float32Array(n * 2).fill(-1); // Abstand vor der Weiche am Ende des Laufs
     this.teil0 = new Int32Array(n + 1); for (let i = 0; i < n; i++) this.teil0[i + 1] = this.teil0[i] + Math.max(1, Math.round(G.kanten[i].laenge / TEIL));
-    this.wer = new Int32Array(this.teil0[n]); this.werK = new Int32Array(G.knoten.length); this.g = new Float64Array(n * 2).fill(Infinity); this.benutzt = []; this.vor = new Int32Array(n * 2); this.kb = new Int16Array(n); this.nb = new Int16Array(G.knoten.length); this.auf = new Set();
+    this.wer = new Int32Array(this.teil0[n]); this.werK = new Int32Array(G.knoten.length); this.g = new Float64Array(n * 2).fill(Infinity); this.benutzt = []; this.vor = new Int32Array(n * 2); this.kb = new Int16Array(n), this.gb = new Int8Array(n * 2); this.nb = new Int16Array(G.knoten.length); this.auf = new Set();
   }
   /** Ort auf einem frisch geteilten Gleis, für das noch keine Längen vorliegen. */
   ortFrei(e, u) { const G = this.G; let s = 0; for (let i = e.von; i < e.bis; i++) { const l = Math.hypot(G.X[i + 1] - G.X[i], G.Z[i + 1] - G.Z[i]); if (s + l >= u || i === e.bis - 1) { const t = klemme((u - s) / (l || 1), 0, 1), a = G.tangente(e, i), b = G.tangente(e, i + 1), x = a[0] + (b[0] - a[0]) * t, z = a[1] + (b[1] - a[1]) * t, g = Math.hypot(x, z) || 1; return [G.X[i] + (G.X[i + 1] - G.X[i]) * t, G.Y[i] + (G.Y[i + 1] - G.Y[i]) * t, G.Z[i] + (G.Z[i + 1] - G.Z[i]) * t, x / g, z / g]; } s += l; } }
@@ -123,6 +123,8 @@ export class Bahn {
     for (const id of M) { const e = G.kanten[id], k = id * 2 + 1, L = this.laenge(k), a = this.abstand(k), b = this.abstand(k ^ 1); if (e.tunnel || e.spur < 1.3 || e.kl > 4 || netz[id] < 2 || L < lang + a + b + 4) continue; this.ort(id, L / 2, P); const d = Math.hypot(P[0] - h.x, P[2] - h.z), haupt = e.kl < 2 ? 5000 : this.steige(h, false).some(q => q.e === id) ? 2500 : 0; if (d > R) continue; l.push([d + haupt, [k, { u: Math.min(L - a, L / 2 + lang / 2), malus: 0 }], [k ^ 1, { u: Math.min(L - b, L / 2 + lang / 2), malus: 0 }]]); }
     return l.sort((p, q) => p[0] - q[0]).flatMap(q => { if (q[0] >= R) q[1][1].haupt = q[2][1].haupt = true; return [q[1], q[2]]; });
   }
+  /** Haltegleise einer Linie, gemeinsam für alle Züge gleicher Bauart und gleicher Halte; gilt bis zum nächsten Umbau. */
+  plaetze(key) { if (this.platzNr !== this.nr) { this.platzNr = this.nr; this.platzTopf = new Map(); } let l = this.platzTopf.get(key); if (!l) this.platzTopf.set(key, l = []); return l; }
   zieleNeu() { this.zielTopf = null; this.haltGleise.clear(); }
 
   // ---------- Wegsuche ----------
@@ -132,17 +134,19 @@ export class Bahn {
     const rein = (k, d, v) => { if (d >= g[k]) return; if (g[k] === Infinity) N.push(k); g[k] = d; vor[k] = v; const n = K[this.ende(k)]; let i = H.length; H.push([d + Math.hypot(n.x - h.x, n.z - h.z) * 0.99, k, d]); while (i) { const p = (i - 1) >> 1; if (H[p][0] <= H[i][0]) break; [H[p], H[i]] = [H[i], H[p]]; i = p; } };
     const raus = () => { const t = H[0], l = H.pop(); if (H.length) { H[0] = l; let i = 0; for (;;) { let c = i * 2 + 1; if (c >= H.length) break; if (c + 1 < H.length && H[c + 1][0] < H[c][0]) c++; if (H[i][0] <= H[c][0]) break; [H[c], H[i]] = [H[i], H[c]]; i = c; } } return t; };
     let best = Infinity, bk = -1, zahl = 0;
-    for (const s of starts) { if (hart && this.versperrt(s)) continue; const z = ziele.get(s.k); if (z && z.u >= this.laenge(s.k) - s.d + 5 && s.mal !== undefined) { const c = s.mal + z.u - (this.laenge(s.k) - s.d) + z.malus; if (c < best) { best = c; bk = s.k; if (g[s.k] === Infinity) N.push(s.k); g[s.k] = Math.min(g[s.k], s.d + s.mal); vor[s.k] = -1; } } rein(s.k, s.d + (s.mal ?? 0), -1); }
+    for (const s of starts) { if (hart && (this.versperrt(s) || s.mal && this.falsch?.[s.k])) continue; const z = ziele.get(s.k); if (z && z.u >= this.laenge(s.k) - s.d + 5 && s.mal !== undefined) { const c = s.mal + z.u - (this.laenge(s.k) - s.d) + z.malus; if (c < best) { best = c; bk = s.k; if (g[s.k] === Infinity) N.push(s.k); g[s.k] = Math.min(g[s.k], s.d + s.mal); vor[s.k] = -1; } } rein(s.k, s.d + (s.mal ?? 0), -1); }
     while (H.length) {
       const [f, k, d] = raus(); if (d > g[k]) continue; if (f > Math.min(best, grenze) || ++zahl > 30000) break; if (hart && this.nb[this.ende(k)]) continue;
-      for (const q of this.weiter(k)) { if (an[q >> 1] < 2 || q >> 1 === this.meiden || hart && this.kb[q >> 1]) continue; const c = d + this.kosten(q) + (weich ? weich(q) : 0), z = ziele.get(q); if (z) { const w = d + z.u + z.malus + (weich ? weich(q) : 0); if (w < best && c < g[q]) { best = w; bk = q; } } rein(q, c, k); }
+      for (const q of this.weiter(k)) { if (an[q >> 1] < 2 || q >> 1 === this.meiden || (hart || weich) && this.falsch?.[q] || hart && (this.kb[q >> 1] || this.gb[q])) continue; const c = d + this.kosten(q) + (weich ? weich(q) : 0), z = ziele.get(q); if (z) { const w = d + z.u + z.malus + (weich ? weich(q) : 0); if (w < best && c < g[q]) { best = w; bk = q; } } rein(q, c, k); }
     }
     if (bk < 0) return null; const l = []; for (let q = bk; q >= 0; q = vor[q]) { l.unshift(q); if (l.length > 6000) return null; } return { weg: l, kosten: best, u: ziele.get(bk).u };
   }
 
   /** Merkt sich für die gedachten Fahrten, wo ein Zug steht (d = 1), oder nimmt ihn wieder weg (d = -1). */
   stellen(l, d) { for (const k of l.keys) this.kb[k >> 1] += d; for (const n of l.N) this.nb[n] += d; if (d > 0) this.auf.add(l); else this.auf.delete(l); }
-  leeren() { this.kb.fill(0); this.nb.fill(0); this.auf = new Set(); }
+  /** Ein Zug, der nur vorrücken muss: Folgende dürfen hinter ihm her, entgegen darf niemand. */
+  gegen(l, d) { for (const k of l.keys) this.gb[k ^ 1] += d; }
+  leeren() { this.kb.fill(0); this.gb.fill(0); this.nb.fill(0); this.auf = new Set(); }
   /** Steht auf dem Startgleis schon jemand davor? */
   versperrt(s) { const e = s.k >> 1; if (!this.kb[e]) return false; const L = this.laenge(s.k), u = L - s.d; for (const l of this.auf) { const i = l.keys.findIndex(k => k >> 1 === e); if (i < 0) continue; let a = i ? 0 : l.hinten, b = i === l.keys.length - 1 ? l.u : L; if (l.keys[i] !== s.k) [a, b] = [L - b, L - a]; if (b > u) return true; } return false; }
 

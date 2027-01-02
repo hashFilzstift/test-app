@@ -11,7 +11,7 @@ Eisenbahnspiel fürs iPhone auf der echten Karte von Sachsen. three.js 0.188, l�
 
 - Strecken kaufen und instand setzen. Was dem Spieler nicht gehört, ist rostig und zugewachsen.
 - Eingleisige Abschnitte zweigleisig ausbauen (`zweitgleis.js`): neues Gleis mit Weichen an beiden Enden, Bahnsteige an Haltepunkten.
-- `bahn.js`: Besitz, Blockabschnitte, Bahnsteige, Fahrwege. `fahrt.js`: Züge, Fahrplan, Belegung ohne Verklemmen, Umsetzen der Dampflok. `betrieb.js`: Geld, Kauf, Speichern, Oberfläche. `signalbild.js`: Signale.
+- `bahn.js`: Besitz, Blockabschnitte, Bahnsteige, Fahrwege. `fahrt.js`: Züge, Fahrplan, Belegung ohne Verklemmen, Umsetzen der Dampflok. `betrieb.js`: Geld, Kauf, Speichern, Oberfläche. `takt.js`: Linien und Takt, also Zugbedarf je Linie, gleichmäßige Abfahrten, Nachkauf und bestellte Züge. `signalbild.js`: Signale.
 - Normalspur und 750 mm sind getrennte Netze. Güterverkehr kam in Etappe 4 dazu.
 - Spielstand ab Version 3 mit Strecken und Zügen; Stände der Versionen 1 und 2 werden weiter geladen.
 
